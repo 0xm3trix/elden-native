@@ -48,4 +48,4 @@ To update the app, open the newer APK and tap **Update**. If Android reports a p
 - **Some objects are missing on first launch.** Let shader building finish. If the issue persists, check your GPU driver selection.
 - **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
 
-Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).
+Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). This repository includes the [full runtime source](runtime/). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).

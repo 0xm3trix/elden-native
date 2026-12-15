@@ -7,7 +7,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:Path = "$env:ANDROID_HOME\ndk\30.0.16248370\shader-tools\windows-x86_64;$env:Path"
 $env:PYTHONUTF8 = '1'
 $env:DM_GAME = '0400F5802371E000'
-# The profile is copied into dm/games below. The packer rejects two copies
+# The profile is already in dm/games. The packer rejects two copies
 # of the same build's patch definitions on its search path.
 Remove-Item Env:DM_GAMES_DIR -ErrorAction SilentlyContinue
 $env:J = '6'
@@ -27,20 +27,21 @@ if ($Scan) {
     Invoke-BuildStep $py @('survey.py')
     Invoke-BuildStep $py @('scan_shaders.py')
 }
-$profile = "BananaNative/dm/games/$env:DM_GAME"
-New-Item -Force -ItemType Directory -Path $profile | Out-Null
-Copy-Item "draft/$env:DM_GAME/*.tsv" $profile
-Copy-Item "draft/$env:DM_GAME/patches.py" $profile
-Invoke-BuildStep $py @('BananaNative/dm/games/game.py','header',$env:DM_GAME,'draft/game_profile.h')
-Invoke-BuildStep $py @('BananaNative/dm/gfx/tools/vk_android_win.py','--target','vulkan','draft/package','draft/vulkan-cache')
-Invoke-BuildStep $py @('BananaNative/scripts/pack_android.py',$package[0].FullName,'--out','draft/android-pack','--shader-cache','draft/vulkan-cache','--shader-pkg','draft/package','-j','2')
+$profile = "runtime/dm/games/$env:DM_GAME"
+if ($Scan) {
+    Copy-Item "draft/$env:DM_GAME/*.tsv" $profile
+    Copy-Item "draft/$env:DM_GAME/patches.py" $profile
+}
+Invoke-BuildStep $py @('runtime/dm/games/game.py','header',$env:DM_GAME,'draft/game_profile.h')
+Invoke-BuildStep $py @('runtime/dm/gfx/tools/vk_android_win.py','--target','vulkan','draft/package','draft/vulkan-cache')
+Invoke-BuildStep $py @('runtime/scripts/pack_android.py',$package[0].FullName,'--out','draft/android-pack','--shader-cache','draft/vulkan-cache','--shader-pkg','draft/package','-j','2')
 # Two cinematic shaders are captured at runtime and absent from the static scan.
-$layerTool = "import sys,runpy;sys.path.insert(0,'BananaNative/dm/gfx/tools');import vk_android_win;vk_android_win.install();runpy.run_path('BananaNative/dm/gfx/tools/shader_layer.py',run_name='__main__')"
+$layerTool = "import sys,runpy;sys.path.insert(0,'runtime/dm/gfx/tools');import vk_android_win;vk_android_win.install();runpy.run_path('runtime/dm/gfx/tools/shader_layer.py',run_name='__main__')"
 Invoke-BuildStep $py @('-c',$layerTool,'--game',$env:DM_GAME,'--root','draft/layer','--build','--verify')
 $layerPath = 'draft/android-pack/shaders/layer'
 New-Item -Force -ItemType Directory -Path $layerPath | Out-Null
 Copy-Item 'draft/layer/*' $layerPath -Recurse -Force
-Push-Location BananaNative/android/app
+Push-Location runtime/android/app
 try {
     Invoke-BuildStep .\gradlew.bat @("-PnxGames=$env:DM_GAME",'-PnxPackEngine=fake',"-PnxPython=$py",'--max-workers=3','assembleDebug')
     Copy-Item build/outputs/apk/debug/nxnative-debug.apk "$PSScriptRoot/draft/ER-test.apk"

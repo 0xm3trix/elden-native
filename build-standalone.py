@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parent
 out = root / "draft"
 stage = out / "native-stage"
 apk = out / "bn-original.apk"
-app = root / "BananaNative/android/app"
+app = root / "runtime/android/app"
 os.chdir(root)
 # Original v0.3.54 release, downloaded from the checkout's upstream repository.
 if hashlib.sha256(apk.read_bytes()).hexdigest() != "462157f548bbbd12fb632720333985899afcfc89e667e44beace58e508116ebc":

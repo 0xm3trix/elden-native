@@ -165,7 +165,12 @@ def make_inputs(game, reqs, pairs, work):
         (pkg / name).write_bytes(b''.join(bytes(r) for _, r in recs))
         rows += [f'{name}\t{i}\t{LONG[st]}\t{k}\trequested at run time' for i, (k, _) in enumerate(recs)]
     for f in game.dir.iterdir():
-        if f.name not in OWN: (prof / f.name).symlink_to(f)
+        if f.name in OWN: continue
+        if sys.platform == 'win32':
+            copy = shutil.copytree if f.is_dir() else shutil.copy2
+            copy(f, prof / f.name)
+        else:
+            (prof / f.name).symlink_to(f)
     (prof / 'shader_map.tsv').write_text('package\tindex\tstage\tdm_ctl_sha16\tsource\n' + '\n'.join(rows) + '\n')
     old = game.table('shader_pairs.tsv'); keep = [ln for ln in old.read_text().splitlines() if ln.strip() and not ln.startswith('#')] if old.is_file() else []
     (prof / 'shader_pairs.tsv').write_text('# the game\'s pairs and the requested programs\' (shader_layer.py)\n' + '\n'.join(keep + [f'{v}\t{p}' for v, p in pairs]) + '\n')

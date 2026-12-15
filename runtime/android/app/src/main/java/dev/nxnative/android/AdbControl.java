@@ -18,7 +18,7 @@ final class AdbControl {
     /** Every extra a control command reads: MainActivity.fromIntent and start, Ondevice, GpuDriver and PackUi (dm/tools/tests/test_android_adbcontrol.py checks the list
      *  against the sources). frontend_game is not one: FrontendLaunch sends it, and it does only what the exported .Launch alias already does for any app */
     static final List<String> EXTRAS = Collections.unmodifiableList(java.util.Arrays.asList(
-            "game", "add_game", "pack", "save", "run", "no_pause",
+            "er_graphics_test", "game", "add_game", "pack", "save", "run", "no_pause",
             "ondevice_dump", "ondevice_start", "ondevice_pause", "ondevice_go_on", "ondevice_pack", "show_when_locked",
             "gpu_driver_zip", "gpu_driver",
             "pack_title", "pack_game", "pack_export", "pack_import", "release_page_sample"));

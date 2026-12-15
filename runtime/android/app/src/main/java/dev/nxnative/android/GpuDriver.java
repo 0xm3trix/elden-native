@@ -56,6 +56,32 @@ final class GpuDriver {
 
     static File root(Context c) { return new File(c.getFilesDir(), "gpu_drivers"); }
 
+    private static final String BUNDLED = "Turnip Gen8 V39";
+    private static final String SEEDED = "bundled_turnip_gen8_v39_installed";
+
+    private static Info installBundled(Context c) throws IOException {
+        try (InputStream in = c.getAssets().open("drivers/Turnip_Gen8_V39.zip")) {
+            return install(c, in, BUNDLED);
+        }
+    }
+
+    // Make the driver available offline once. Keep the system default and respect later removals.
+    static void seedBundled(Context c) {
+        if (!BuildConfig.NX_TURNIP_V39 || Prefs.of(c).getBoolean(SEEDED, false)) return;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            synchronized (GpuDriver.class) {
+                if (Prefs.of(app).getBoolean(SEEDED, false)) return;
+                try {
+                    if (!new File(root(app), DriverZip.safe(BUNDLED)).exists()) installBundled(app);
+                    Prefs.of(app).edit().putBoolean(SEEDED, true).apply();
+                } catch (IOException e) {
+                    android.util.Log.w("nxnative", "Could not install bundled Turnip", e);
+                }
+            }
+        }, "BundledDriver").start();
+    }
+
     /** The installed drivers, by folder name */
     static List<Info> installed(Context c) {
         List<Info> out = new ArrayList<>();
@@ -230,8 +256,13 @@ final class GpuDriver {
         for (File f : zips) labels.add(f.getName() + Tx.s(R.string.game_the_app_s_gpu_drivers));
         labels.add(Tx.s(R.string.game_pick_a_zip));
         labels.add(Tx.s(R.string.game_download));   // DriverFetch: GitHub releases, only on a tap
+        if (BuildConfig.NX_TURNIP_V39) labels.add(BUNDLED + " (Adreno 8xx)");
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_install_a_driver_zip_with))
                 .setItems(labels.toArray(new String[0]), (d, w) -> {
+                    if (w == zips.size() + 2 && BuildConfig.NX_TURNIP_V39) {
+                        installInBackground(a, BUNDLED, () -> installBundled(a.getApplicationContext()), null);
+                        return;
+                    }
                     if (w == zips.size() + 1) { DriverFetch.dialog(a, request); return; }
                     if (w == zips.size()) {
                         a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")   // some providers label zips otherwise

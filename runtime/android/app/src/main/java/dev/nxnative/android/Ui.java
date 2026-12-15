@@ -148,7 +148,7 @@ final class Ui {
             addView(text, fill());
             copy = button(c, Tx.s(R.string.common_copy_details), Kind.QUIET, v -> {
                 android.content.ClipboardManager cm = c.getSystemService(android.content.ClipboardManager.class);
-                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Banana Native details", text.getText()));
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Elden Native details", text.getText()));
                 android.widget.Toast.makeText(c, Tx.s(R.string.common_details_copied), android.widget.Toast.LENGTH_SHORT).show();
             });
             copy.setPadding(dp(c, 4), 0, dp(c, 4), 0);
@@ -558,13 +558,13 @@ final class Ui {
         return r;
     }
 
-    /** The banana with a face in a leaf-green circle (Home's header) */
+    /** Elden Native emblem (Home's header) */
     static ImageView badge(Context c, int sizeDp) {
         ImageView v = new ImageView(c);
-        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_banana_happy), -0.16f));   // the banana fills more of the circle
+        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_launcher_foreground), -0.22f));
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xFF1E5B3A);
+        g.setColor(c.getColor(R.color.ic_launcher_background));
         v.setBackground(g);
         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
         v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));

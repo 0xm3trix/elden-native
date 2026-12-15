@@ -269,6 +269,15 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         fprintf(stderr, "[dm] *x%d:", i);
         for (int k = 0; k < 6; k++) off("", w[k]);
         fputc('\n', stderr);
+        // Local test build: identify the menu resource implementation behind the wrapper.
+        if (i == 2 && w[1] == 1 && !w[3] && w[2] && !w[5]) {
+            uint64_t obj[12];
+            if (!plat_mem_read(w[2], obj, sizeof obj)) {
+                fprintf(stderr, "[dm] menu resource:");
+                for (int j = 0; j < 12; j++) off("", obj[j]);
+                fputc('\n', stderr);
+            }
+        }
     }
     dm_backtrace(PLAT_UC_FP(uc));
     // Stack scan: when the frame chain is broken (a return address was overwritten, pc = lr lands on garbage) the backtrace prints nothing; scan 512 words up from sp and list everything that resolves to a module / host symbol (nearest callers first)

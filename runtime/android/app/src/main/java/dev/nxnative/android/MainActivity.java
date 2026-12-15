@@ -41,7 +41,7 @@ import java.util.Locale;
  * prepare one on the phone (or a card with Prepare, from a folder of games). A game without a profile in this APK is refused with a sentence (Profile.missing),
  * never started.
  * <p>
- * Each page sits in one ScrollView over the drifting bananas, so it scrolls on any screen (the folded phone's outer display, landscape, a split window), at a
+ * Each page sits in one ScrollView over the drifting swords, so it scrolls on any screen (the folded phone's outer display, landscape, a split window), at a
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
 public final class MainActivity extends Activity {
@@ -50,8 +50,8 @@ public final class MainActivity extends Activity {
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
     private View accessCard;
-    private BananaBackgroundView bananas;   // the drifting bananas behind the screen
-    private TextView poppedText;   // Settings › About: "Bananas Popped: n" (null when Settings is not shown)
+    private BananaBackgroundView bananas;   // the drifting swords behind the screen
+    private TextView poppedText;   // Settings › About: "Swords Popped: n" (null when Settings is not shown)
     private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow, channelRow;
     /** The update dot on the dock's Settings button (Updater.dot) */
     private View updateDot; private View settingsButton;
@@ -68,13 +68,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        GpuDriver.seedBundled(this);
         if (saved != null) settingsPage = saved.getBoolean("settings");
         if (saved != null && saved.getString("game_settings") != null)   // a fold or unfold makes the activity again: the game's settings page stays open
             for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
         FrameLayout frame = new FrameLayout(this);
         bananas = new BananaBackgroundView(this);
         frame.addView(bananas, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        bananas.setOnPop(() -> {   // a popped banana: counted, a light tick, and Settings' counter if it shows
+        bananas.setOnPop(() -> {   // a popped sword: counted, a light tick, and Settings' counter if it shows
             long n = Prefs.addBananaPopped(this);
             bananas.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             if (poppedText != null) poppedText.setText(poppedLine(n));
@@ -327,7 +328,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * A tap on the page where nothing is (no button, no card, no text row with a background) pops the banana behind it (BananaBackgroundView.popAt). The page's
+     * A tap on the page where nothing is (no button, no card, no text row with a background) pops the sword behind it (BananaBackgroundView.popAt). The page's
      * ScrollView gets only the touches no child took, and this never takes one: scrolling goes on, and a drag is not a tap.
      */
     private void bananaTaps(FrameLayout frame) {
@@ -337,7 +338,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * The touch listener that pops a banana at a tap where nothing is: on the page's scroll view, and on Home's sideways row, which covers the page and takes
+     * The touch listener that pops a sword at a tap where nothing is: on the page's scroll view, and on Home's sideways row, which covers the page and takes
      * every touch (it is a scroll view too). It never takes a touch itself: scrolling goes on, and a drag is not a tap
      */
     private View.OnTouchListener popListener(ViewGroup root) {
@@ -379,7 +380,7 @@ public final class MainActivity extends Activity {
         return true;
     }
 
-    private String poppedLine(long n) { return "Bananas Popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
+    private String poppedLine(long n) { return "Swords Popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
 
     /** The player wiki (its pages are written and kept up to date on the project's site, so the app links to it and keeps no copy) */
     static final String WIKI_URL = "https://git.eden-emu.dev/moceure/BananaNative/wiki";
@@ -930,7 +931,7 @@ public final class MainActivity extends Activity {
         TextView tag = Ui.chip(this, Prefs.buildTag(this));   // which build this is (also the first line of every log)
         tag.setTextIsSelectable(true);
         about.addView(tag, Ui.wrap());
-        poppedText = Ui.small(this, poppedLine(Prefs.bananasPopped(this)));   // the background's bananas pop when tapped (BananaBackgroundView)
+        poppedText = Ui.small(this, poppedLine(Prefs.bananasPopped(this)));   // the background's swords pop when tapped (BananaBackgroundView)
         Ui.add(about, poppedText, 10);
         StringBuilder ids = new StringBuilder();   // the games this build includes, so a player can tell whether it has theirs (Profile.missing points here)
         for (Profile p : Profile.all()) ids.append("\n· ").append(p.name).append(" (").append(p.titleId).append(")");   // names and title IDs, not text   // names and title IDs, not text
@@ -1011,6 +1012,10 @@ public final class MainActivity extends Activity {
      *  the pickers (android/TESTING.md); --es add_game <folder or .nup> takes Add game's own path instead (gamePicked: all of a folder's games added, Prepare asked); save is the save folder Folders would pick for it (test runs of a play or release app keep away from the user's saves/<id>) */
     private void fromIntent(Intent i) {
         i = gated(i);
+        if (BuildConfig.DEBUG && i != null && i.getBooleanExtra("er_graphics_test", false)) {
+            startActivity(new Intent(this, SelftestActivity.class));
+            return;
+        }
         if ((settingsPage || settingsGame != null) && (i.hasExtra("game") || i.hasExtra("add_game") || i.hasExtra("ondevice_dump") || i.hasExtra("ondevice_pause"))) page(false);   // these act on Home's cards
         Ondevice.fromIntent(this, i);   // --es ondevice_dump <dump folder> [--ez ondevice_start true] (Ondevice)
         GpuDriver.fromIntent(this, i);   // --es gpu_driver_zip <zip> / --es gpu_driver <name | system>
@@ -1392,7 +1397,7 @@ public final class MainActivity extends Activity {
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipToPadding(false);
         hs.setClipChildren(false);
-        hs.setOnTouchListener(popListener(hs));   // a tap on the empty part of the row pops a banana
+        hs.setOnTouchListener(popListener(hs));   // a tap on the empty part of the row pops a sword
         hs.setHorizontalFadingEdgeEnabled(true);   // a soft edge where more tiles are off screen
         hs.setFadingEdgeLength(dp(40));
         hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1917,9 +1922,17 @@ public final class MainActivity extends Activity {
      * they are
      */
     private void addWithoutAccess() {
+        File gamesDir = getExternalFilesDir("games");
+        File[] local = gamesDir == null ? null : gamesDir.listFiles(f -> f.isFile() && Nup.isNup(f));
+        String[] options = {Tx.s(R.string.home_a_nup_or_nsp_file), Tx.s(R.string.home_a_dump_folder_copied_into),
+                Tx.s(R.string.home_allow_all_files_access)};
+        if (local != null && local.length > 0) {
+            options = java.util.Arrays.copyOf(options, 3 + local.length);
+            for (int i = 0; i < local.length; i++) options[i + 3] = local[i].getName();
+        }
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_add_game_your_dump_is))
-                .setItems(new String[] {Tx.s(R.string.home_a_nup_or_nsp_file), Tx.s(R.string.home_a_dump_folder_copied_into),
-                        Tx.s(R.string.home_allow_all_files_access)}, (d, w) -> {
+                .setItems(options, (d, w) -> {
+                    if (w >= 3) { gamePicked(local[w - 3]); return; }
                     if (w == 0) pickNupHere();
                     else if (w == 1) { Toast.makeText(this, Tx.s(R.string.home_pick_your_dump_folder_with), Toast.LENGTH_LONG).show(); GameCopy.pickTree(this); }
                     else openAccessSettings();

@@ -4,16 +4,11 @@ Experimental Android build for title `0400F5802371E000`, based on [Banana Native
 
 The standalone launcher keeps the Android ID `dev.nxnative.android.play`. Android updates an existing installation in place when the signing certificate also matches. Keep the original signing key private and back up saves before changing devices.
 
-## Restore the runtime
+## Included source
 
-Run these commands from the project root on Windows with Git and Python installed.
+A regular clone of this repository contains the full [runtime source](runtime/), including the Android project, graphics translator tools, renderer, third-party notices, and [upstream license](runtime/LICENSE). The original v0.3.54 snapshot is in commit `61f8a5d` under `runtime/`. Its Git tree ID is `231c05718a5dec15bab785361caa33842cdb26b4`. Later commits apply the Elden Native changes directly to these files.
 
-```powershell
-python runtime.py restore
-python runtime.py check
-```
-
-The restore command fetches the pinned release, verifies its commit, applies `runtime.patch`, then adds the profile metadata and tessellation header from `profile/`. The upstream checkout stays in its own ignored directory. The patch includes Android branding, driver bundling, graphics fixes and experimental renderer controls. The profile contains lookup keys, shader identifiers, paths and build settings. Supply your own game package on the phone.
+The standalone build reads [the game profile](runtime/dm/games/0400F5802371E000/) and [tessellation header](runtime/dm/gfx/vk_android/vka_tess.h) in place. No separate upstream checkout, submodule, or patch step is required. Run the commands below from the repository root.
 
 ## Build the standalone APK
 
@@ -30,6 +25,6 @@ Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Tu
 
 ## Development
 
-After editing the runtime checkout, use `python runtime.py export` to refresh the patch and profile. Review both Git working trees before committing. Export includes tracked changes in the selected Android and graphics paths and explicitly listed new profile files. Add new paths to the exporter as needed.
+Edit files under `runtime/` directly. To review changes against the imported release, run `git diff 61f8a5d HEAD -- runtime/`. The previous patch-based workflow is preserved in Git history at `075bb43`.
 
 See [testing notes](TESTING.md) for historical measurements and the optional tools. The older desktop scan workflow uses a separate scanner checkout at `bf88eb129dc87d83700d59c93a8dd2c598ce8b91` and local game data. The standalone build uses the checked-in profile.

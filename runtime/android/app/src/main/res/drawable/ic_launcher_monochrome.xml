@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/ic_banana_happy_mono" />
-    <item android:drawable="@drawable/ic_launcher_badge_mono" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46,29 C24,35 20,62 42,75 C25,60 28,39 46,29 Z M62,29 C84,35 88,62 66,75 C83,60 80,39 62,29 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,22 L59,34 L60,59 L54,62 L48,59 L49,34 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M51,63 H57 V77 L59,80 L54,86 L49,80 L51,77 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M34,54 Q43,61 54,59 Q65,61 74,54 L70,62 L61,64 L54,69 L47,64 L38,62 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,55 L61,61 L54,69 L47,61 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,38 Q40.8,44 46,45 Q40.8,46 40,52 Q39.2,46 34,45 Q39.2,44 40,38 Z M68,38 Q68.8,44 74,45 Q68.8,46 68,52 Q67.2,46 62,45 Q67.2,44 68,38 Z" />
+</vector>

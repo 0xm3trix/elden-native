@@ -6,8 +6,7 @@
 !/BUILDING.md
 !/LICENSE
 !/TESTING.md
-!/runtime.patch
-!/runtime.py
+!/runtime/
 !/build-standalone.py
 !/build.ps1
 !/frame-report.py
@@ -23,8 +22,10 @@
 !/decoder/src/
 /decoder/src/*
 !/decoder/src/lib.rs
-!/profile/
-/profile/*
-!/profile/*.tsv
-!/profile/patches.py
-!/profile/vka_tess.h
+*.nup
+*.nsp
+*.apk
+*.jks
+*.keystore
+local.properties
+.env
