@@ -1,6 +1,6 @@
 # Elden Native
 
-**[Download Elden Native for Android](https://github.com/0xm3trix/elden-native/releases/download/v0.1-bringup/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/tag/v0.1-bringup)
+**[Download Elden Native 0.12 for Android](https://github.com/0xm3trix/elden-native/releases/download/v0.12/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/tag/v0.12)
 
 Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game file. Elden Native prepares the game and builds shaders on your phone. You don’t need a PC.
 
@@ -14,7 +14,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 
 ## Install Elden Native
 
-1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/download/v0.1-bringup/Elden-Native.apk) and open it from **Downloads**.
+1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/download/v0.12/Elden-Native.apk) and open it from **Downloads**.
 2. If prompted, tap **Settings**, enable **Allow from this source**, then go back.
 3. Tap **Install**, then **Open**.
 
@@ -25,7 +25,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
 2. Open **Elden Native**, tap **+**, and choose **A .nup or .nsp file (used where it is)**.
 3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
-4. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume. If an older APK shows **Also build all shaders now**, turn it on.
+4. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume.
 5. When preparation finishes, tap **Play**. The first launch can take longer while the app builds graphics pipelines.
 
 ## Graphics and performance
@@ -42,7 +42,7 @@ We measured around **27–30 FPS** near the Stormveil Castle fog gate on the tes
 2. Return to Elden Native, open the game card, and choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
 3. On a new phone, install Elden Native and add the same game. Open **Saves → Import save** and select the ZIP. Back up any existing progress on that phone first.
 
-**Already installed an earlier APK?** The original download used `dev.nxnative.android.play`. The updated APK on the same release page uses `dev.eldennative.android` and installs beside the original with the same name and gold sword icon. Back up your save in the old app first. Open the new app from the installer, select the same game file, and import your ZIP under **Saves → Import save**. Confirm your character loads before removing the old app.
+**Already installed an earlier APK?** The original download used `dev.nxnative.android.play`. Version 0.12 uses `dev.eldennative.android` and installs beside the original with the same name and gold sword icon. Back up your save in the old app first. Open the new app from the installer, select the same game file, and import your ZIP under **Saves → Import save**. Confirm your character loads before removing the old app.
 
 For updates with the same package ID, open the newer APK and tap **Update**. If Android reports a package conflict, keep the installed app and ask for an APK signed with the same key.
 
