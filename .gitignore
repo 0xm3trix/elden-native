@@ -3,6 +3,7 @@
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/BUILDING.md
 !/LICENSE
 !/TESTING.md
 !/runtime.patch

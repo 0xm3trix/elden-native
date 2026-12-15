@@ -1,35 +1,49 @@
 # Elden Native
 
-Experimental Android build for title `0400F5802371E000`, based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) at `41b24b42ee94b833e90d25be37cd73d75e5926d5`. See [LICENSE](LICENSE) for upstream attribution. This is an unofficial project.
+Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game file. Elden Native prepares the game and builds shaders on your phone. You don’t need a PC.
 
-The standalone launcher keeps the Android ID `dev.nxnative.android.play`. Android updates an existing installation in place when the signing certificate also matches. Keep the original signing key private and back up saves before changing devices.
+**The APK does not include the game.** This experimental build supports version **1.0.1** of Tarnished Edition.
 
-## Restore the runtime
+## Before you download
 
-Run these commands from the project root on Windows with Git and Python installed.
+- **Phone** — Android 13 or newer with a 64-bit ARM processor. We tested on a REDMAGIC 11S Pro with 16 GB of RAM and an Adreno 840 GPU. Other devices may behave differently.
+- **Game** — Your own `.nup` file for version 1.0.1, title ID `0400F5802371E000`.
+- **Storage** — The tested game file is about 44 GB. Leave extra space for the app, prepared game files, and shader cache.
 
-```powershell
-python runtime.py restore
-python runtime.py check
-```
+## Install Elden Native
 
-The restore command fetches the pinned release, verifies its commit, applies `runtime.patch`, then adds the profile metadata and tessellation header from `profile/`. The upstream checkout stays in its own ignored directory. The patch includes Android branding, driver bundling, graphics fixes and experimental renderer controls. The profile contains lookup keys, shader identifiers, paths and build settings. Supply your own game package on the phone.
+1. If you already received **Elden-Native.apk**, open it from **Downloads**. Otherwise, check [Releases](https://github.com/0xm3trix/elden-native/releases) for the APK under **Assets**. If no APK is listed, ask the person who shared the project for the build. GitHub’s source ZIP won’t install on Android.
+2. If Android asks for permission, open **Settings** from the prompt and enable **Allow from this source** for the browser or file manager you used. Return to the installer and tap **Install**. You can turn that permission off afterward.
+3. Tap **Open**. Look for the gold sword icon on your home screen or in the app drawer.
 
-## Build the standalone APK
+## Add your game
 
-The build uses the Android SDK under `%LOCALAPPDATA%\Android\Sdk`, API 36, NDKs 28.2.13676358 and 30.0.16248370, a Gradle-compatible JDK, Rust with the Android ARM64 target, and the upstream Android build prerequisites. Set up the Python environment used by the build script.
+1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
+2. Open **Elden Native**, tap **+**, and choose **A .nup or .nsp file (used where it is)**.
+3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
+4. Tap **Prepare**. If asked about shaders, leave the option to build them all now off for a quicker first launch. Turn it on if you prefer to wait longer up front for smoother first visits to new areas.
+5. When preparation finishes, tap **Play**. The first launch can take longer while the app builds graphics pipelines.
 
-```powershell
-rustup target add aarch64-linux-android
-python -m venv "$env:TEMP/er-nup-env"
-& "$env:TEMP/er-nup-env/Scripts/python.exe" -m pip install fonttools
-New-Item -ItemType Directory -Force draft
-```
+## Graphics and performance
 
-Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Turnip Gen8 V39 driver archive in `draft/Turnip_Gen8_V39.zip`. The script verifies both SHA-256 hashes before using them. Run `python build-standalone.py` to produce `draft/Elden-Native.apk` and its checksum. This is a debug-signed Play build.
+On the tested REDMAGIC, the system driver sometimes covered the scene in fog or black stripes. For an **Adreno 8xx** phone, open the game card and choose **Performance → GPU driver → Turnip Gen8 V39**. The driver is bundled with the APK and applies only inside Elden Native. On other GPUs, start with the system driver.
 
-## Development
+We measured around **27–30 FPS** near the Stormveil Castle fog gate on the test phone with frame generation off. Selecting **60 FPS** raises the limit. Actual speed depends on the scene, phone, and temperature.
 
-After editing the runtime checkout, use `python runtime.py export` to refresh the patch and profile. Review both Git working trees before committing. Export includes tracked changes in the selected Android and graphics paths and explicitly listed new profile files. Add new paths to the exporter as needed.
+## Protect your saves
 
-See [testing notes](TESTING.md) for historical measurements and the optional tools. The older desktop scan workflow uses a separate scanner checkout at `bf88eb129dc87d83700d59c93a8dd2c598ce8b91` and local game data. The standalone build uses the checked-in profile.
+**Back up before uninstalling, clearing app storage, or switching phones.** Those actions can leave you without access to your local save.
+
+1. In the game, choose **System → Quit Game** and wait for the title screen.
+2. Return to Elden Native, open the game card, and choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
+3. On a new phone, install Elden Native and add the same game. Open **Saves → Import save** and select the ZIP. Back up any existing progress on that phone first.
+
+To update the app, open the newer APK and tap **Update**. If Android reports a package conflict, keep the installed app and ask for an APK signed with the same key.
+
+## Quick fixes
+
+- **The game file disappeared from the list.** Tap **+** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
+- **Some objects are missing on first launch.** Let shader building finish. If the issue persists, check your GPU driver selection.
+- **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
+
+Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).
