@@ -3,7 +3,7 @@ param([int]$WaitSeconds = 18)
 $ErrorActionPreference = 'Stop'
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $id = '0400F5802371E000'
-$app = 'dev.nxnative.android.play'
+$app = 'dev.eldennative.android'
 $base = "/storage/emulated/0/Android/data/$app/files"
 $folder = "$PSScriptRoot\draft\phone"
 if ((& $adb shell getprop ro.product.model).Trim() -ne 'NX809J') { throw 'Expected a single connected NX809J' }

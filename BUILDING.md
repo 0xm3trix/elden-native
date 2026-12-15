@@ -2,7 +2,9 @@
 
 Experimental Android build for title `0400F5802371E000`, based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) at `41b24b42ee94b833e90d25be37cd73d75e5926d5`. See [LICENSE](LICENSE) for upstream attribution. This is an unofficial project.
 
-The standalone launcher keeps the Android ID `dev.nxnative.android.play`. Android updates an existing installation in place when the signing certificate also matches. Keep the original signing key private and back up saves before changing devices.
+The standalone Play build uses the Android application ID `dev.eldennative.android`. Its Java namespace stays `dev.nxnative.android` for compatibility with native code. Use `dev.eldennative.android/.Launch` for frontend shortcuts.
+
+Android installs this build beside the original `dev.nxnative.android.play` release. Back up saves in the old app, select the same game file in the new one, and import the backup before removing the old app. Later in-place updates require the same application ID and signing certificate. Keep the signing key private.
 
 ## Included source
 
