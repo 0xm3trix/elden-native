@@ -23,7 +23,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 ## Add your game
 
 1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
-2. Open **Elden Native**, tap **+**, and choose **A .nup or .nsp file (used where it is)**.
+2. Open **Elden Native**, tap **+**, and choose the option to use a `.nup` file where it is.
 3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
 4. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume.
 5. When preparation finishes, tap **Play**. The first launch can take longer while the app builds graphics pipelines.
