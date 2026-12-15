@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 12 84 84" width="168" height="168">
+  <title>Elden Native</title>
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="43" y1="28" x2="61" y2="79">
+      <stop offset="0" stop-color="#FFF7CA"/>
+      <stop offset="0.42" stop-color="#E6AA49"/>
+      <stop offset="0.65" stop-color="#FFEBA1"/>
+      <stop offset="1" stop-color="#CF8229"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="84" height="84" rx="18" fill="#0C191B"/>
+  <path fill="url(#gold)" d="M46,29 C24,35 20,62 42,75 C25,60 28,39 46,29 Z M62,29 C84,35 88,62 66,75 C83,60 80,39 62,29 Z M54,22 L59,34 L60,59 L54,62 L48,59 L49,34 Z M51,63 H57 V77 L59,80 L54,86 L49,80 L51,77 Z"/>
+  <path fill="#FFF1AD" d="M54,22 L54,60 L49,58 L49,34 Z"/>
+  <path fill="#B96D1A" d="M54,29 L57,36 L58,58 L54,60 Z"/>
+  <path fill="#884413" d="M51,69 L57,67 V69 L51,71 Z M51,73 L57,71 V73 L51,75 Z M54,77 L57,80 L54,83 L51,80 Z"/>
+  <path fill="#E59D35" d="M34,54 Q43,61 54,59 Q65,61 74,54 L70,62 L61,64 L54,69 L47,64 L38,62 Z"/>
+  <path fill="#FFF0AA" d="M34,54 Q43,61 54,59 Q65,61 74,54 L68,60 L54,63 L40,60 Z"/>
+  <path fill="#FBC453" d="M54,55 L61,61 L54,69 L47,61 Z"/>
+  <path fill="#402714" d="M54,58 L58,61 L54,66 L50,61 Z"/>
+  <path fill="#FFEEAA" d="M54,59 L56,61 L54,63 L52,61 Z"/>
+  <path fill="#FFF1AD" d="M40,38 Q40.8,44 46,45 Q40.8,46 40,52 Q39.2,46 34,45 Q39.2,44 40,38 Z M68,38 Q68.8,44 74,45 Q68.8,46 68,52 Q67.2,46 62,45 Q67.2,44 68,38 Z"/>
+</svg>

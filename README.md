@@ -1,3 +1,5 @@
+<p align="center"><img src="images/elden-native.svg" alt="Elden Native gold sword icon" width="128"></p>
+
 # Elden Native
 
 **[Download Elden Native 0.12 for Android](https://github.com/0xm3trix/elden-native/releases/download/v0.12/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/tag/v0.12)
