@@ -14,9 +14,11 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 
 ## Install Elden Native
 
-1. Tap the download link above, then open **Elden-Native.apk** from **Downloads**. If you see a 404 error, sign in to GitHub in your phone’s browser with an account that has access to this private repository.
-2. If Android asks for permission, open **Settings** from the prompt and enable **Allow from this source** for the browser or file manager you used. Return to the installer and tap **Install**. You can turn that permission off afterward.
-3. Tap **Open**. Look for the gold sword icon on your home screen or in the app drawer.
+1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/download/v0.1-bringup/Elden-Native.apk) and open it from **Downloads**.
+2. If prompted, tap **Settings**, enable **Allow from this source**, then go back.
+3. Tap **Install**, then **Open**.
+
+**Seeing a 404?** Sign in to GitHub with an account that has access to this private repository.
 
 ## Add your game
 
