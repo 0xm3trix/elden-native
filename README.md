@@ -40,10 +40,6 @@ Graphics and performance are still being tested and optimized. Frame rates, visu
 2. Return to Elden Native, open the game card, and choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
 3. On a new phone, install Elden Native and add the same game. Open **Saves → Import save** and select the ZIP. Back up any existing progress on that phone first.
 
-**Already installed an earlier APK?** The original download used `dev.nxnative.android.play`. Version 0.12 uses `dev.eldennative.android` and installs beside the original with the same name and gold sword icon. Back up your save in the old app first. Open the new app from the installer, select the same game file, and import your ZIP under **Saves → Import save**. Confirm your character loads before removing the old app.
-
-For updates with the same package ID, open the newer APK and tap **Update**. If Android reports a package conflict, keep the installed app and ask for an APK signed with the same key.
-
 ## Quick fixes
 
 - **The game file disappeared from the list.** Tap **+** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
