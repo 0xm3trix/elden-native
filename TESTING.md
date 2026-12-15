@@ -2,6 +2,19 @@
 
 ## Standalone Play APK
 
+### Output and 3D render resolution
+
+In the game card, open **Performance → Picture**. Output resolution sets the framebuffer for the whole picture. 3D render resolution controls the scene as a percentage of each output dimension. Both apply on the next game launch. Default output is 1920 × 1080 and the default scene setting is Dynamic.
+
+On the REDMAGIC, the 1.0.1 build produced these gameplay viewports in Limgrave. Check the swapchain with `WindowInitialize` and the geometry viewport with `DM_VK_RT_LOG` at the output size. The game rounds each viewport dimension to the nearest multiple of four.
+
+| Output | Scene scale | Measured 3D viewport |
+| --- | --- | --- |
+| 1280 × 720 | 62.5% | 800 × 452 |
+| 1600 × 900 | 75% | 1200 × 676 |
+
+### Shader preparation
+
 Current builds require all 21,258 profile shaders before Play. On a fresh install, verify that preparation offers no skip option and that a paused job resumes. On an upgrade, verify that a complete, compatible library opens without rebuilding and an older code-only install requires shader preparation. Earlier notes about optional preparation apply to older builds.
 
 ### GPU timing and visibility checks

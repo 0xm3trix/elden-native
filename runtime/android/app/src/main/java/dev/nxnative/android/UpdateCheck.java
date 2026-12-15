@@ -52,6 +52,7 @@ final class UpdateCheck {
     }
 
     static final String REPO = "moceure/BananaNative";
+    static final Source ELDEN = github("0xm3trix/elden-native");
 
     /**
      * Every source the release app asks, in order. The same release is published on each; all are asked and the highest version wins, so a source that is down
@@ -143,17 +144,21 @@ final class UpdateCheck {
         String label() { String t = release.tag.trim(); return t.startsWith("v") || t.startsWith("V") ? t.substring(1) : t; }
     }
 
-    private static final Pattern TAG = Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})");
-    /** A preview release's tag, vX.Y.Z-preview: apps up to 0.3.45 read only vX.Y.Z tags, so they never offer one */
-    private static final Pattern PREVIEW_TAG = Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})-preview");
-    private static final Pattern APP = Pattern.compile("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})(?:[^0-9].*)?");
+    private static final String VERSION = "[vV]?(\\d{1,6})\\.(\\d{1,6})";
+    private static final String PATCH = "\\.(\\d{1,6})";
+    private static final Pattern TAG = Pattern.compile(VERSION + "(?:" + PATCH + ")?");
+    private static final Pattern PREVIEW_TAG = Pattern.compile(TAG.pattern() + "-preview");
+    private static final Pattern APP = Pattern.compile(VERSION + PATCH + "(?:[^0-9].*)?");
     private static final Pattern HEX = Pattern.compile("[0-9a-fA-F]{64}");
 
-    /** A release tag's version: exactly vX.Y.Z or X.Y.Z, else null (rc tags, names, dates are not releases the updater offers) */
+    /** X.Y and X.Y.Z release tags, optionally prefixed with v. */
     static int[] tagVersion(String tag) { return match(TAG, tag); }
 
-    /** The app's own version (versionName): X.Y.Z, optionally followed by a suffix ("0.1.3", "0.1.1-test"), else null ("0.1-bringup": no update check) */
-    static int[] appVersion(String name) { return match(APP, name); }
+    /** Keep legacy three-part build suffixes, but exclude the unversioned 0.1-bringup test build. */
+    static int[] appVersion(String name) {
+        int[] version = tagVersion(name);
+        return version != null ? version : match(previewTag(name) ? PREVIEW_TAG : APP, name);
+    }
 
     /** Whether a release tag is a preview one (vX.Y.Z-preview) */
     static boolean previewTag(String tag) { return tag != null && PREVIEW_TAG.matcher(tag.trim()).matches(); }
@@ -165,7 +170,7 @@ final class UpdateCheck {
         if (s == null) return null;
         Matcher m = p.matcher(s.trim());
         if (!m.matches()) return null;
-        return new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))};
+        return new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), m.group(3) == null ? 0 : Integer.parseInt(m.group(3))};
     }
 
     /** Numeric comparison, part by part (0.1.10 is above 0.1.9) */
@@ -203,6 +208,7 @@ final class UpdateCheck {
         if (r.assets == null) return null;
         for (Asset a : r.assets) {
             if (a == null || a.name == null || a.url == null) continue;
+            if (r.source == ELDEN && (!"Elden-Native.apk".equals(a.name) || sha256(a.digest) == null)) continue;
             if (!a.name.toLowerCase(Locale.ROOT).endsWith(".apk") || !allowedAsset(a.url, r.source)) continue;
             if (a.name.toLowerCase(Locale.ROOT).contains(ANDROID12_MARK) != android12) continue;
             if (BAD_DIGEST.equals(sha256(a.digest))) continue;
@@ -213,7 +219,7 @@ final class UpdateCheck {
 
     /**
      * The newest release above the app's version (current), or null: drafts are skipped, pre-releases count (every release of this app is one), tags that are not
-     * vX.Y.Z are skipped, and so is a release without an APK. The highest version wins whatever the list's order; on a tie the first in the list (Updater lists
+     * vX.Y or vX.Y.Z are skipped, and so is a release without an APK. The highest version wins whatever the list's order; on a tie the first in the list (Updater lists
      * the sources in SOURCES order).
      */
     static Update pick(List<Release> releases, int[] current) { return pick(releases, current, false, HOTFIX); }

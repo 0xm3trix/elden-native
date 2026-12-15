@@ -61,6 +61,12 @@
     <string name="common_display">Display</string>
     <string name="common_done">Done</string>
     <string name="common_dynamic_resolution">Dynamic resolution</string>
+    <string name="er_output_resolution">Output resolution</string>
+    <string name="er_scene_resolution">3D render resolution</string>
+    <string name="er_dynamic">Dynamic (default)</string>
+    <string name="er_default">Default</string>
+    <string name="er_output_note">Sets the full picture, including menus and text. Applies on next launch.</string>
+    <string name="er_scene_note">Choose a fixed percentage of the output or let the game adjust automatically. Applies on next launch.</string>
     <string name="common_folders">Folders</string>
     <string name="common_frame_rate_cap">Frame rate cap</string>
     <string name="common_fsr_sharpness">FSR sharpness</string>
@@ -196,7 +202,7 @@
     <string name="settings_picture_from_the_release_notes">Picture from the release notes</string>
     <string name="settings_update_channel">Update channel</string>
     <string name="settings_channel_stable">Stable</string>
-    <string name="settings_channel_stable_help">Weekly releases and critical fixes. Each weekly release carries every small fix before it.</string>
+    <string name="settings_channel_stable_help">Regular releases and critical fixes.</string>
     <string name="settings_channel_hotfix">Hotfix</string>
     <string name="settings_channel_hotfix_help">Every release, also the small fixes between the weekly ones.</string>
     <string name="settings_channel_preview">Preview</string>

@@ -361,6 +361,22 @@ final class GameSettings {
         advanced.info = Tx.s(R.string.game_for_testing_and_troubleshooting);
 
         // ---- Picture ----
+        if (EldenResolution.supports(id)) {
+            int output = Prefs.resChoice(a, id, EldenResolution.OUTPUT);
+            for (EldenResolution r : EldenResolution.values()) {
+                boolean scene = r == EldenResolution.SCENE;
+                String title = Tx.s(scene ? R.string.er_scene_resolution : R.string.er_output_resolution);
+                String[] resolutionLabels = r.labels(output, Tx.s(R.string.er_dynamic), Tx.s(R.string.er_default));
+                int current = Prefs.resChoice(a, id, r);
+                picture.add(new Ui.Setting(a, scene ? "🎬" : "🖼️", title, v ->
+                    new PadFocus.Builder(a).setTitle(title).setSingleChoiceItems(resolutionLabels, current, (dialog, choice) -> {
+                        Prefs.resChoice(a, id, r, choice);
+                        dialog.dismiss();
+                        again.run();
+                    }).setNegativeButton(Tx.s(R.string.common_cancel), null).show())
+                    .value(resolutionLabels[current]).note(Tx.s(scene ? R.string.er_scene_note : R.string.er_output_note)).chevron(a));
+            }
+        }
         List<ResPresets.Preset> rps = ResPresets.presets(prof);
         boolean simple = Prefs.simpleRes(a, id);   // a game with Resolution presets and the tester rows off (Settings › Help): Resolution's choices alone, no Advanced, Upscaler or Dynamic resolution
         if (!rps.isEmpty()) {   // a profile with res_preset rows: one Resolution (window and 3D scene together, ResPresets); Advanced shows the two settings apart

@@ -537,6 +537,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     Profile.Render startRender() { return startRender; }
 
     private String settingsEnv(String id, List<String> env) {
+        if (EldenResolution.supports(id)) {
+            for (EldenResolution r : EldenResolution.values()) {
+                int selected = Prefs.resChoice(this, id, r);
+                if (selected != 0) env.add(r.env + "=" + r.choices[selected]);
+            }
+        }
         // Game resolution: the game's own setting, else the main screen's: the window size the host gives the game (window_fn), or the graphics scale and operation
         // mode that give that size (graphics_scale rows), as its profile says (Profile.resolutionEnv); nothing for a game with neither
         Profile prof = Profile.of(id);

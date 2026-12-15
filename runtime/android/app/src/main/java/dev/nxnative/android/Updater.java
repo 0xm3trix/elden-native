@@ -52,9 +52,8 @@ import java.util.Locale;
 import javax.net.ssl.HttpsURLConnection;
 
 /**
- * The in-app updater (release app only, dev.bananative.android). Once per app start (a new process: not on a resume or a rotation), Home asks every release source
- * at once, with short timeouts (UpdateCheck.SOURCES: GitHub's releases API for moceure/BananaNative, the list, not /releases/latest: every release is a
- * pre-release, which /latest skips; then the same releases on git.eden-emu.dev's Forgejo API), each list through a URL with a fresh cache-busting query
+ * Home checks once per process. Elden Native uses only its GitHub releases.
+ * Each source is queried with short timeouts and a fresh cache-busting query
  * parameter and Cache-Control: no-cache, so no shared cache in front of a host can answer with an old list (releases(Source)). A source that fails is left out (a log line); when a release in
  * any answer is newer than this app (UpdateCheck.pickAll: the highest version) a full page (ReleasePage: the notes with their pictures, a bar with Update and Later) offers the update. Update downloads the release's own APK through its
  * browser_download_url (only on that source's own hosts; the source counts the download) into the cache, checks its size and, when the API gives a digest, its
@@ -122,7 +121,7 @@ final class Updater {
     /** The test app's override (update.txt): key → value; empty in the release app and without the file */
     private static java.util.Map<String, String> override(Context c) {
         java.util.Map<String, String> m = new java.util.HashMap<>();
-        if (BuildConfig.NX_LIVE) return m;
+        if (BuildConfig.NX_PLAY) return m;
         File f = new File(c.getExternalFilesDir(null), "update.txt");
         try {
             if (!f.isFile()) return m;
@@ -142,6 +141,7 @@ final class Updater {
     /** The sources this app asks, in order: UpdateCheck.SOURCES in the release app, those update.txt names in a test app (none without it) */
     static List<UpdateCheck.Source> sources(Context c) {
         if (BuildConfig.NX_LIVE) return UpdateCheck.SOURCES;
+        if (BuildConfig.NX_PLAY) return java.util.Collections.singletonList(UpdateCheck.ELDEN);
         java.util.Map<String, String> o = override(c);
         List<UpdateCheck.Source> l = new ArrayList<>();
         if (o.containsKey("repo")) l.add(UpdateCheck.github(o.get("repo")));
@@ -270,7 +270,7 @@ final class Updater {
             cleanup(app);
             if (!available(app)) return;
             int[] cur = UpdateCheck.appVersion(version(app));
-            if (cur == null) { Log.i(TAG, "check skipped: version " + version(app) + " is not X.Y.Z"); return; }
+            if (cur == null) { Log.i(TAG, "check skipped: version " + version(app) + " is not X.Y or X.Y.Z"); return; }
             UpdateCheck.Update u;
             try {
                 List<List<UpdateCheck.Release>> l = releases(app);
@@ -298,7 +298,8 @@ final class Updater {
             msg(a, "Updates", Tx.s(R.string.settings_only_the_release_app_dev));
             return;
         }
-        int[] cur = UpdateCheck.appVersion(version(a));
+        String installed = version(a);
+        int[] cur = UpdateCheck.appVersion(installed);
         if (cur == null) { msg(a, "Updates", Tx.s(R.string.settings_this_build_s_version) + version(a) + Tx.s(R.string.settings_is_not_a_release_version)); return; }
         AlertDialog wait = new PadFocus.Builder(a).setMessage(Tx.s(R.string.settings_checking_for_updates)).setCancelable(false).create();
         wait.show();
@@ -319,8 +320,8 @@ final class Updater {
                 if (gone(a)) return;
                 wait.dismiss();
                 if (fail != null) Toast.makeText(a, Tx.s(R.string.settings_update_check_failed, fail), Toast.LENGTH_LONG).show();
-                else if (got == null && hotfix != null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date_on_stable, UpdateCheck.text(cur), hotfix.label()), Toast.LENGTH_LONG).show();
-                else if (got == null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date, UpdateCheck.text(cur)), Toast.LENGTH_LONG).show();
+                else if (got == null && hotfix != null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date_on_stable, installed.replaceFirst("^[vV]", ""), hotfix.label()), Toast.LENGTH_LONG).show();
+                else if (got == null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date, installed.replaceFirst("^[vV]", "")), Toast.LENGTH_LONG).show();
                 else popup(a, got);
             });
         }, "nx-update-check").start();

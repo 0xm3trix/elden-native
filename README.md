@@ -2,7 +2,7 @@
 
 # Elden Native
 
-**[Download Elden Native 0.12 for Android](https://github.com/0xm3trix/elden-native/releases/download/v0.12/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/tag/v0.12)
+**[Download Elden Native for Android](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/latest)
 
 Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game file. Elden Native prepares the game and builds shaders on your phone. You don’t need a PC.
 
@@ -16,7 +16,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 
 ## Install Elden Native
 
-1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/download/v0.12/Elden-Native.apk) and open it from **Downloads**.
+1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk) and open it from **Downloads**.
 2. If prompted, tap **Settings**, enable **Allow from this source**, then go back.
 3. Tap **Install**, then **Open**.
 

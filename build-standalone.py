@@ -42,7 +42,7 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target", "aarch64-
                 "--manifest-path", "decoder/Cargo.toml"], check=True)
 shutil.copyfile("decoder/target/aarch64-linux-android/release/liber_dcx.so", libs / "liber_dcx.so")
 subprocess.run([app / "gradlew.bat", "-PnxGames=0400F5802371E000", "-PnxPlay=true",
-                "-PnxVersion=0.12", "-PnxVersionCode=2",
+                "-PnxVersion=0.13", "-PnxVersionCode=3",
                 f"-PnxTurnipAssets={assets}",
                 "-PnxPackEngine=native", f"-PnxPackStage={stage}", f"-PnxPython={python}",
                 "--max-workers=3", "assembleDebug"], cwd=app, check=True)
