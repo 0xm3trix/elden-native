@@ -113,6 +113,183 @@ index 13e66569a5755a5fa2b19c28239e22253db84e47..90d0e03a5e01e0ae36b8ce5192e84021
              "ondevice_dump", "ondevice_start", "ondevice_pause", "ondevice_go_on", "ondevice_pack", "show_when_locked",
              "gpu_driver_zip", "gpu_driver",
              "pack_title", "pack_game", "pack_export", "pack_import", "release_page_sample"));
+diff --git a/android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java b/android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java
+index ee3e946e716b419a946c8555b00b11c823a7a965..16a32267a3f82aca92764a85a73aa89a6600775f 100644
+--- a/android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java
++++ b/android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java
+@@ -12,21 +12,21 @@ import android.view.Choreographer;
+ import android.view.View;
+ 
+ /**
+- * The main screen's background: the icon's banana (res/drawable/ic_banana.xml) tiled in a diagonal grid, faint, drifting slowly. A tap on one pops it
++ * The main screen's background: the gold sword emblem tiled in a diagonal grid, faint, drifting slowly. A tap on one pops it
+  * ({@link #popAt}; the geometry is BananaGrid): it bursts into flecks and comes back 5 s later.
+  * The drift wraps by whole grid periods, so it is seamless. It animates only between {@link #setRunning} true and false (the
+  * activity's onResume / onPause, so never while a game runs over it) and only while the system's animations are on; otherwise
+- * it is a still picture. One banana bitmap is drawn per tile: no allocation per frame.
++ * it is a still picture. One sword bitmap is drawn per tile: no allocation per frame.
+  */
+ public final class BananaBackgroundView extends View implements Choreographer.FrameCallback {
+-    private static final long POP_MS = 260, RESPAWN_MS = 5000, GROW_MS = 380;   // a popped banana bursts, stays away 5 s, then grows back
+-    private static final int SHARDS = 7;                                          // peel flecks flying out of a burst
++    private static final long POP_MS = 260, RESPAWN_MS = 5000, GROW_MS = 380;   // a popped sword bursts, stays away 5 s, then grows back
++    private static final int SHARDS = 7;                                          // gold flecks flying out of a burst
+     private static final long MIN_FRAME_NS = 15_000_000L;          // at most ~60 redraws a second on 90 / 120 Hz panels
+ 
+     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+     private final float density;
+     private final int baseAlpha;
+-    private Bitmap banana;
++    private Bitmap sword;
+     private boolean wanted, attached, posted;
+     private long lastNs;
+     private double phase;   // seconds of drift so far
+@@ -34,7 +34,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+     private final Paint shard = new Paint(Paint.ANTI_ALIAS_FLAG);
+     private Runnable onPop;
+     private Bitmap picture;   // the user's background (Prefs.background 2), else null
+-    private int mode;         // Prefs.background: 0 bananas, 1 plain, 2 picture
++    private int mode;         // Prefs.background: 0 swords, 1 plain, 2 picture
+     private final Paint scrim = new Paint(), picPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+ 
+     public BananaBackgroundView(Context c) {
+@@ -43,11 +43,11 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+         baseAlpha = night ? 40 : 72;   // low contrast: text and buttons stay readable
+         paint.setAlpha(baseAlpha);
+-        shard.setColor(getContext().getColor(R.color.bn_banana_deep));
++        shard.setColor(0xFFE6AA49);
+         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+     }
+ 
+-    /** The background the user chose (Prefs.background): the bananas, nothing, or their picture under a veil that keeps the text readable */
++    /** The background the user chose (Prefs.background): the swords, nothing, or their picture under a veil that keeps the text readable */
+     public void setLook(int m) {
+         mode = m;
+         picture = null;
+@@ -108,24 +108,26 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+         super.onDetachedFromWindow();
+     }
+ 
+-    private Bitmap banana() {
+-        if (banana == null) {
++    private Bitmap sword() {
++        if (sword == null) {
+             int px = Math.max(1, Math.round(BananaGrid.TILE_DP * density));
+-            Drawable d = getContext().getDrawable(R.drawable.ic_banana);
+-            banana = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+-            d.setBounds(0, 0, px, px);
+-            d.draw(new Canvas(banana));
++            Drawable d = getContext().getDrawable(R.drawable.ic_launcher_foreground);
++            sword = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
++            // Remove some launcher padding so the emblem fills the tap target.
++            int pad = Math.round(px * 0.16f);
++            d.setBounds(-pad, -pad, px + pad, px + pad);
++            d.draw(new Canvas(sword));
+         }
+-        return banana;
++        return sword;
+     }
+ 
+-    /** Called once for each banana popped (the launcher counts it and gives a light tick) */
++    /** Called once for each sword popped (the launcher counts it and gives a light tick) */
+     public void setOnPop(Runnable r) { onPop = r; }
+ 
+     /**
+-     * A tap at (x, y) in this view's coordinates: pops the banana under it, if there is one that is not already popped or growing back.
++     * A tap at (x, y) in this view's coordinates: pops the sword under it, if there is one that is not already popped or growing back.
+      * It bursts (see {@link #onDraw}), stays away for 5 s, then grows back; the pop is pinned to its grid cell, so it drifts with the grid.
+-     * @return true when a banana was popped
++     * @return true when a sword was popped
+      */
+     public boolean popAt(float x, float y) {
+         long k = BananaGrid.hit(x, y, getWidth(), getHeight(), phase * BananaGrid.SPEED_X_DP * density, phase * BananaGrid.SPEED_Y_DP * density, density);
+@@ -135,13 +137,13 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+         if (at != null && now - at < RESPAWN_MS + GROW_MS) return false;
+         popped.put(k, now);
+         invalidate();
+-        if (!running()) postInvalidateDelayed(RESPAWN_MS + GROW_MS);   // a still picture: the banana comes back without an animation
++        if (!running()) postInvalidateDelayed(RESPAWN_MS + GROW_MS);   // a still picture: the sword comes back without an animation
+         if (onPop != null) onPop.run();
+         return true;
+     }
+ 
+-    /** A banana's look at this time since its pop: scale and alpha factor, and how far its flecks have flown (0 = none) */
+-    private void drawBanana(Canvas canvas, Bitmap b, float half, Long at, long now, boolean odd) {
++    /** A sword's look at this time since its pop: scale and alpha factor, and how far its flecks have flown (0 = none) */
++    private void drawSword(Canvas canvas, Bitmap b, float half, Long at, long now, boolean odd) {
+         float scale = 1f, alpha = 1f, burst = -1f;
+         if (at != null) {
+             long age = now - at;
+@@ -170,7 +172,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+         }
+         paint.setAlpha(Math.round(baseAlpha * alpha));
+         canvas.save();
+-        canvas.rotate(odd ? 28f : -8f);
++        canvas.rotate((odd ? 20f : -20f) - BananaGrid.GRID_DEG);
+         canvas.scale(scale, scale);
+         canvas.drawBitmap(b, -half, -half, paint);
+         canvas.restore();
+@@ -191,10 +193,10 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+             return;
+         }
+         if (mode != 0) return;
+-        Bitmap b = banana();
++        Bitmap b = sword();
+         float step = BananaGrid.STEP_DP * density, row = BananaGrid.ROW_DP * density, half = b.getWidth() / 2f;
+         // Rows alternate a half step sideways and a mirrored tilt, so the pattern repeats every step across and every two rows down.
+-        // Each banana has an absolute row and column (BananaGrid), which do not change as the drift wraps: that is how a pop stays on its banana.
++        // Each sword has an absolute row and column (BananaGrid), which do not change as the drift wraps: that is how a pop stays on its sword.
+         double wx = phase * BananaGrid.SPEED_X_DP * density, wy = phase * BananaGrid.SPEED_Y_DP * density;
+         int shiftC = (int) Math.floor(wx / step), shiftR = (int) Math.floor(wy / (2 * row));
+         float cx = w / 2f, cy = h / 2f, reach = (float) Math.hypot(w, h) / 2f + step;
+@@ -209,7 +211,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
+                 int colId = c - shiftC - 1;
+                 canvas.save();
+                 canvas.translate(cx + (float) BananaGrid.centreX(rowId, colId, step, wx), cy + (float) BananaGrid.centreY(rowId, row, wy));
+-                drawBanana(canvas, b, half, popped.isEmpty() ? null : popped.get(BananaGrid.key(rowId, colId)), now, BananaGrid.odd(rowId));
++                drawSword(canvas, b, half, popped.isEmpty() ? null : popped.get(BananaGrid.key(rowId, colId)), now, BananaGrid.odd(rowId));
+                 canvas.restore();
+             }
+         }
+diff --git a/android/app/src/main/java/dev/nxnative/android/BananaGrid.java b/android/app/src/main/java/dev/nxnative/android/BananaGrid.java
+index 23e7f0f56ac707d3ecd93d62b76d491e094db36f..7db42a21d393b4a88ebeb0eb566ecbb95cc710d3 100644
+--- a/android/app/src/main/java/dev/nxnative/android/BananaGrid.java
++++ b/android/app/src/main/java/dev/nxnative/android/BananaGrid.java
+@@ -1,9 +1,9 @@
+ package dev.nxnative.android;
+ 
+ /**
+- * The geometry of the launcher's banana background (BananaBackgroundView), with no Android classes so it runs on the JVM: where each banana of the drifting,
+- * tilted grid is, and which one a tap hit. A banana is named by its absolute row and column: they do not change as the drift wraps, so a popped banana stays
+- * the same banana while it drifts.
++ * The geometry of the launcher's sword background (BananaBackgroundView), with no Android classes so it runs on the JVM: where each sword of the drifting,
++ * tilted grid is, and which one a tap hit. A sword is named by its absolute row and column: they do not change as the drift wraps, so a popped sword stays
++ * the same sword while it drifts.
+  *
+  * Grid space has its origin at the view's centre and is rotated by {@link #GRID_DEG} on screen. Row R is at y = R * row + wy; its bananas are at
+  * x = C * step + wx, shifted by half a step in the rows where {@link #odd} is true. wx and wy are the drift so far in px, not wrapped.
+@@ -14,9 +14,9 @@ final class BananaGrid {
+     static final float GRID_DEG = -14f;                        // the whole grid's tilt
+     static final float TILE_DP = 76, STEP_DP = 124, ROW_DP = 96;
+     static final float SPEED_X_DP = 9f, SPEED_Y_DP = 6f;       // drift, dp per second
+-    static final float HIT_DP = 34;                            // a tap this near a banana's centre pops it (the tile is 76 dp, the banana fills about two thirds)
++    static final float HIT_DP = 34;                            // a tap this near a sword's centre pops it (the tile is 76 dp, the sword fills about four fifths)
+ 
+-    /** The rows that lean one way and are shifted half a step sideways (the rotation of the drawn banana follows it: 28° and -8°) */
++    /** The rows that lean one way and are shifted half a step sideways (the rotation of the drawn sword follows it: 20 and -20 degrees on screen) */
+     static boolean odd(int row) { return (row & 1) == 0; }
+ 
+     static long key(int row, int col) { return ((long) row << 32) | (col & 0xFFFFFFFFL); }
+@@ -26,7 +26,7 @@ final class BananaGrid {
+     static double centreY(int row, float rowPx, double wy) { return row * (double) rowPx + wy; }
+ 
+     /**
+-     * The banana a tap at (x, y) in a w × h view is on, as {@link #key}, or {@link #NONE}. wx and wy: the drift in px (phase * speed * density, not wrapped).
++     * The sword a tap at (x, y) in a w × h view is on, as {@link #key}, or {@link #NONE}. wx and wy: the drift in px (phase * speed * density, not wrapped).
+      */
+     static long hit(float x, float y, float w, float h, double wx, double wy, float density) {
+         float step = STEP_DP * density, row = ROW_DP * density, reach = HIT_DP * density;
 diff --git a/android/app/src/main/java/dev/nxnative/android/GameReturn.java b/android/app/src/main/java/dev/nxnative/android/GameReturn.java
 index 9b7e87e599377e0cca7038a0a40115691e985525..da8a4d175f98e017ed9ac275fdfee31aa9b8d632 100644
 --- a/android/app/src/main/java/dev/nxnative/android/GameReturn.java
@@ -178,10 +355,30 @@ index f3fbf6cedd13292cb0108c4c62dc05bf6c7fa4c6..c46037b90997a034dca9d637a38e4952
                      if (w == zips.size()) {
                          a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")   // some providers label zips otherwise
 diff --git a/android/app/src/main/java/dev/nxnative/android/MainActivity.java b/android/app/src/main/java/dev/nxnative/android/MainActivity.java
-index 2f680222c3dff686e3137a99148359ead6d2de34..031ddc33355ea7e1d3641af97be2699dd10bf479 100644
+index 2f680222c3dff686e3137a99148359ead6d2de34..5efe2db114b1676506602f3b67199241913d4485 100644
 --- a/android/app/src/main/java/dev/nxnative/android/MainActivity.java
 +++ b/android/app/src/main/java/dev/nxnative/android/MainActivity.java
-@@ -68,6 +68,7 @@ public final class MainActivity extends Activity {
+@@ -41,7 +41,7 @@ import java.util.Locale;
+  * prepare one on the phone (or a card with Prepare, from a folder of games). A game without a profile in this APK is refused with a sentence (Profile.missing),
+  * never started.
+  * <p>
+- * Each page sits in one ScrollView over the drifting bananas, so it scrolls on any screen (the folded phone's outer display, landscape, a split window), at a
++ * Each page sits in one ScrollView over the drifting swords, so it scrolls on any screen (the folded phone's outer display, landscape, a split window), at a
+  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
+  */
+ public final class MainActivity extends Activity {
+@@ -50,8 +50,8 @@ public final class MainActivity extends Activity {
+     private final List<Game> games = new ArrayList<>();
+     private LinearLayout gameBox;   // the game cards (refresh)
+     private View accessCard;
+-    private BananaBackgroundView bananas;   // the drifting bananas behind the screen
+-    private TextView poppedText;   // Settings › About: "Bananas Popped: n" (null when Settings is not shown)
++    private BananaBackgroundView bananas;   // the drifting swords behind the screen
++    private TextView poppedText;   // Settings › About: "Swords Popped: n" (null when Settings is not shown)
+     private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow, channelRow;
+     /** The update dot on the dock's Settings button (Updater.dot) */
+     private View updateDot; private View settingsButton;
+@@ -68,13 +68,14 @@ public final class MainActivity extends Activity {
  
      @Override protected void onCreate(Bundle saved) {
          super.onCreate(saved);
@@ -189,6 +386,50 @@ index 2f680222c3dff686e3137a99148359ead6d2de34..031ddc33355ea7e1d3641af97be2699d
          if (saved != null) settingsPage = saved.getBoolean("settings");
          if (saved != null && saved.getString("game_settings") != null)   // a fold or unfold makes the activity again: the game's settings page stays open
              for (Game g : Game.load(this)) if (g.gameDir.equals(saved.getString("game_settings"))) { settingsGame = g; break; }
+         FrameLayout frame = new FrameLayout(this);
+         bananas = new BananaBackgroundView(this);
+         frame.addView(bananas, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+-        bananas.setOnPop(() -> {   // a popped banana: counted, a light tick, and Settings' counter if it shows
++        bananas.setOnPop(() -> {   // a popped sword: counted, a light tick, and Settings' counter if it shows
+             long n = Prefs.addBananaPopped(this);
+             bananas.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+             if (poppedText != null) poppedText.setText(poppedLine(n));
+@@ -327,7 +328,7 @@ public final class MainActivity extends Activity {
+     }
+ 
+     /**
+-     * A tap on the page where nothing is (no button, no card, no text row with a background) pops the banana behind it (BananaBackgroundView.popAt). The page's
++     * A tap on the page where nothing is (no button, no card, no text row with a background) pops the sword behind it (BananaBackgroundView.popAt). The page's
+      * ScrollView gets only the touches no child took, and this never takes one: scrolling goes on, and a drag is not a tap.
+      */
+     private void bananaTaps(FrameLayout frame) {
+@@ -337,7 +338,7 @@ public final class MainActivity extends Activity {
+     }
+ 
+     /**
+-     * The touch listener that pops a banana at a tap where nothing is: on the page's scroll view, and on Home's sideways row, which covers the page and takes
++     * The touch listener that pops a sword at a tap where nothing is: on the page's scroll view, and on Home's sideways row, which covers the page and takes
+      * every touch (it is a scroll view too). It never takes a touch itself: scrolling goes on, and a drag is not a tap
+      */
+     private View.OnTouchListener popListener(ViewGroup root) {
+@@ -379,7 +380,7 @@ public final class MainActivity extends Activity {
+         return true;
+     }
+ 
+-    private String poppedLine(long n) { return "Bananas Popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
++    private String poppedLine(long n) { return "Swords Popped: " + java.text.NumberFormat.getIntegerInstance().format(n); }
+ 
+     /** The player wiki (its pages are written and kept up to date on the project's site, so the app links to it and keeps no copy) */
+     static final String WIKI_URL = "https://git.eden-emu.dev/moceure/BananaNative/wiki";
+@@ -930,7 +931,7 @@ public final class MainActivity extends Activity {
+         TextView tag = Ui.chip(this, Prefs.buildTag(this));   // which build this is (also the first line of every log)
+         tag.setTextIsSelectable(true);
+         about.addView(tag, Ui.wrap());
+-        poppedText = Ui.small(this, poppedLine(Prefs.bananasPopped(this)));   // the background's bananas pop when tapped (BananaBackgroundView)
++        poppedText = Ui.small(this, poppedLine(Prefs.bananasPopped(this)));   // the background's swords pop when tapped (BananaBackgroundView)
+         Ui.add(about, poppedText, 10);
+         StringBuilder ids = new StringBuilder();   // the games this build includes, so a player can tell whether it has theirs (Profile.missing points here)
+         for (Profile p : Profile.all()) ids.append("\n· ").append(p.name).append(" (").append(p.titleId).append(")");   // names and title IDs, not text   // names and title IDs, not text
 @@ -1011,6 +1012,10 @@ public final class MainActivity extends Activity {
       *  the pickers (android/TESTING.md); --es add_game <folder or .nup> takes Add game's own path instead (gamePicked: all of a folder's games added, Prepare asked); save is the save folder Folders would pick for it (test runs of a play or release app keep away from the user's saves/<id>) */
      private void fromIntent(Intent i) {
@@ -200,6 +441,15 @@ index 2f680222c3dff686e3137a99148359ead6d2de34..031ddc33355ea7e1d3641af97be2699d
          if ((settingsPage || settingsGame != null) && (i.hasExtra("game") || i.hasExtra("add_game") || i.hasExtra("ondevice_dump") || i.hasExtra("ondevice_pause"))) page(false);   // these act on Home's cards
          Ondevice.fromIntent(this, i);   // --es ondevice_dump <dump folder> [--ez ondevice_start true] (Ondevice)
          GpuDriver.fromIntent(this, i);   // --es gpu_driver_zip <zip> / --es gpu_driver <name | system>
+@@ -1392,7 +1397,7 @@ public final class MainActivity extends Activity {
+         hs.setHorizontalScrollBarEnabled(false);
+         hs.setClipToPadding(false);
+         hs.setClipChildren(false);
+-        hs.setOnTouchListener(popListener(hs));   // a tap on the empty part of the row pops a banana
++        hs.setOnTouchListener(popListener(hs));   // a tap on the empty part of the row pops a sword
+         hs.setHorizontalFadingEdgeEnabled(true);   // a soft edge where more tiles are off screen
+         hs.setFadingEdgeLength(dp(40));
+         hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
 @@ -1917,9 +1922,17 @@ public final class MainActivity extends Activity {
       * they are
       */
@@ -348,7 +598,7 @@ index 12a1069bb8d7016493e4680ad19a6025f6c1ea65..289305b28ac281b30e1c29141f5bbb31
 +    <path android:fillColor="#FFFFFFFF" android:pathData="M40,38 Q40.8,44 46,45 Q40.8,46 40,52 Q39.2,46 34,45 Q39.2,44 40,38 Z M68,38 Q68.8,44 74,45 Q68.8,46 68,52 Q67.2,46 62,45 Q67.2,44 68,38 Z" />
 +</vector>
 diff --git a/android/app/src/main/res/values-ar/strings.xml b/android/app/src/main/res/values-ar/strings.xml
-index d589b6e546f9af031bfb8745e81c43b54c528b9b..0ec94b71c7a0be25851132620f21cca809510b8e 100644
+index d589b6e546f9af031bfb8745e81c43b54c528b9b..6fec72a3aca6a6f17f9c9fd883a452a24fc4995b 100644
 --- a/android/app/src/main/res/values-ar/strings.xml
 +++ b/android/app/src/main/res/values-ar/strings.xml
 @@ -92,7 +92,7 @@
@@ -387,6 +637,15 @@ index d589b6e546f9af031bfb8745e81c43b54c528b9b..0ec94b71c7a0be25851132620f21cca8
      <string name="settings_version_is_available">الإصدار %1$s متاح</string>
      <string name="settings_you_have_install_over">لديك %1$s. ثبّته فوقه: يبقى الحفظ والحزم والإعدادات.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · من %3$s</string>
+@@ -714,7 +714,7 @@
+         <item>داكن</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>موز</item>
++        <item>سيوف</item>
+         <item>سادة</item>
+         <item>صورتي</item>
+     </string-array>
 @@ -1158,7 +1158,7 @@
      <string name="prepare_simulated">" (محاكاة)"</string>
      <string name="prepare_starting">جارٍ البدء…</string>
@@ -406,7 +665,7 @@ index d589b6e546f9af031bfb8745e81c43b54c528b9b..0ec94b71c7a0be25851132620f21cca8
      <string name="prepare_save_default_earlier">" (افتراضي: حفظك من إصدار سابق، بجانب اللعبة. عند البدء التالي تنسخه اللعبة إلى مساحة التطبيق، %1$s، وتلعب منها؛ ولا يتغير هذا المجلد أبدًا)"</string>
      <string name="prepare_save_default_in_app_copied">" (افتراضي: في مساحة التطبيق؛ نُسخ من %1$s الذي يبقى كما كان)."</string>
 diff --git a/android/app/src/main/res/values-de/strings.xml b/android/app/src/main/res/values-de/strings.xml
-index eaba8f06731ffc56a4507f009941bc59a5b24597..71854a27907980015d6d8bf75b496c1456a993fa 100644
+index eaba8f06731ffc56a4507f009941bc59a5b24597..2bc5dba0ad603f27d97b1cffbc5287140d12367a 100644
 --- a/android/app/src/main/res/values-de/strings.xml
 +++ b/android/app/src/main/res/values-de/strings.xml
 @@ -92,7 +92,7 @@
@@ -445,6 +704,15 @@ index eaba8f06731ffc56a4507f009941bc59a5b24597..71854a27907980015d6d8bf75b496c14
      <string name="settings_version_is_available">Version %1$s ist verfügbar</string>
      <string name="settings_you_have_install_over">Du hast %1$s. Installiere darüber: Spielstände, Pakete und Einstellungen bleiben erhalten.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · von %3$s</string>
+@@ -698,7 +698,7 @@
+         <item>Dunkel</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Bananen</item>
++        <item>Schwerter</item>
+         <item>Einfarbig</item>
+         <item>Mein Bild</item>
+     </string-array>
 @@ -1126,7 +1126,7 @@
      <string name="prepare_simulated">" (simuliert)"</string>
      <string name="prepare_starting">Wird gestartet…</string>
@@ -464,7 +732,7 @@ index eaba8f06731ffc56a4507f009941bc59a5b24597..71854a27907980015d6d8bf75b496c14
      <string name="prepare_save_default_earlier">" (Standard: dein Spielstand aus einer früheren Version, neben dem Spiel. Der nächste Start des Spiels kopiert ihn in den Speicher der App, %1$s, und spielt ihn von dort; dieser Ordner wird nie verändert)"</string>
      <string name="prepare_save_default_in_app_copied">" (Standard: im Speicher der App; kopiert aus %1$s, das unverändert bleibt)."</string>
 diff --git a/android/app/src/main/res/values-es/strings.xml b/android/app/src/main/res/values-es/strings.xml
-index 189c7448641cfb70a08d1df47d52190aea420f38..ba9e0d52e84f334217519ecd27e0bb9827483029 100644
+index 189c7448641cfb70a08d1df47d52190aea420f38..4fcfc5554e6a0fed714702c4489ca86d84d89db0 100644
 --- a/android/app/src/main/res/values-es/strings.xml
 +++ b/android/app/src/main/res/values-es/strings.xml
 @@ -92,7 +92,7 @@
@@ -503,6 +771,15 @@ index 189c7448641cfb70a08d1df47d52190aea420f38..ba9e0d52e84f334217519ecd27e0bb98
      <string name="settings_version_is_available">La versión %1$s está disponible</string>
      <string name="settings_you_have_install_over">Tienes %1$s. Instala encima: las partidas, paquetes y ajustes se conservan.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · de %3$s</string>
+@@ -702,7 +702,7 @@
+         <item>Oscuro</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Plátanos</item>
++        <item>Espadas</item>
+         <item>Liso</item>
+         <item>Mi imagen</item>
+     </string-array>
 @@ -1134,7 +1134,7 @@
      <string name="prepare_simulated">" (simulado)"</string>
      <string name="prepare_starting">Iniciando…</string>
@@ -522,7 +799,7 @@ index 189c7448641cfb70a08d1df47d52190aea420f38..ba9e0d52e84f334217519ecd27e0bb98
      <string name="prepare_save_default_earlier">" (predeterminada: tu partida de una versión anterior, junto al juego. El próximo inicio del juego la copia al almacenamiento de la app, %1$s, y la juega desde allí; esta carpeta nunca se modifica)"</string>
      <string name="prepare_save_default_in_app_copied">" (predeterminada: en el almacenamiento de la app; copiada de %1$s, que se conserva tal como estaba)."</string>
 diff --git a/android/app/src/main/res/values-fr/strings.xml b/android/app/src/main/res/values-fr/strings.xml
-index 2ce9e78179e1f30314764805ee2ed071b029e82f..301bf4c427e03fc31e8630aa47e98638f57bbdaf 100644
+index 2ce9e78179e1f30314764805ee2ed071b029e82f..00c4e62f498747962fb987e9f01f94bca759c70d 100644
 --- a/android/app/src/main/res/values-fr/strings.xml
 +++ b/android/app/src/main/res/values-fr/strings.xml
 @@ -92,7 +92,7 @@
@@ -561,6 +838,15 @@ index 2ce9e78179e1f30314764805ee2ed071b029e82f..301bf4c427e03fc31e8630aa47e98638
      <string name="settings_version_is_available">La version %1$s est disponible</string>
      <string name="settings_you_have_install_over">Vous avez %1$s. Installez par-dessus : les sauvegardes de jeu, packs et paramètres sont conservés.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · depuis %3$s</string>
+@@ -702,7 +702,7 @@
+         <item>Sombre</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Bananes</item>
++        <item>Épées</item>
+         <item>Uni</item>
+         <item>Mon image</item>
+     </string-array>
 @@ -1134,7 +1134,7 @@
      <string name="prepare_simulated">" (simulé)"</string>
      <string name="prepare_starting">Démarrage…</string>
@@ -580,7 +866,7 @@ index 2ce9e78179e1f30314764805ee2ed071b029e82f..301bf4c427e03fc31e8630aa47e98638
      <string name="prepare_save_default_earlier">" (par défaut : votre sauvegarde de jeu d'une version antérieure, à côté du jeu. Le prochain démarrage du jeu la copie dans le stockage de l'app, %1$s, et la joue à partir de là ; ce dossier n'est jamais modifié)"</string>
      <string name="prepare_save_default_in_app_copied">" (par défaut : dans le stockage de l'app ; copiée depuis %1$s, qui reste telle quelle)."</string>
 diff --git a/android/app/src/main/res/values-it/strings.xml b/android/app/src/main/res/values-it/strings.xml
-index 88e1da7e2e7d9b54dd48a6c587b19e3aba398c53..1e3abc4022afd46166b5b5947b8ca8ab64f10408 100644
+index 88e1da7e2e7d9b54dd48a6c587b19e3aba398c53..dcd1093f5e164be62ad264d1b7e651207652b82a 100644
 --- a/android/app/src/main/res/values-it/strings.xml
 +++ b/android/app/src/main/res/values-it/strings.xml
 @@ -92,7 +92,7 @@
@@ -619,6 +905,15 @@ index 88e1da7e2e7d9b54dd48a6c587b19e3aba398c53..1e3abc4022afd46166b5b5947b8ca8ab
      <string name="settings_version_is_available">La versione %1$s è disponibile</string>
      <string name="settings_you_have_install_over">Hai %1$s. Installa sopra: salvataggi, pacchetti e impostazioni vengono mantenuti.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · da %3$s</string>
+@@ -702,7 +702,7 @@
+         <item>Scuro</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Banane</item>
++        <item>Spade</item>
+         <item>Tinta unita</item>
+         <item>La mia immagine</item>
+     </string-array>
 @@ -1134,7 +1134,7 @@
      <string name="prepare_simulated">" (simulato)"</string>
      <string name="prepare_starting">Avvio…</string>
@@ -638,7 +933,7 @@ index 88e1da7e2e7d9b54dd48a6c587b19e3aba398c53..1e3abc4022afd46166b5b5947b8ca8ab
      <string name="prepare_save_default_earlier">" (predefinito: il tuo salvataggio di una versione precedente, accanto al gioco. Il prossimo avvio del gioco lo copia nell'archiviazione dell'app, %1$s, e lo usa da lì; questa cartella non viene mai modificata)"</string>
      <string name="prepare_save_default_in_app_copied">" (predefinito: nell'archiviazione dell'app; copiato da %1$s, che resta com'era)."</string>
 diff --git a/android/app/src/main/res/values-ko/strings.xml b/android/app/src/main/res/values-ko/strings.xml
-index 16d1da109fe7ee2840a2e4ff6c1178c5e3e00003..fdd57d21f71586f354329072cd6354e68ea2ba5b 100644
+index 16d1da109fe7ee2840a2e4ff6c1178c5e3e00003..ebeedb25ecaf493aa622b090c817fb711bbb30b9 100644
 --- a/android/app/src/main/res/values-ko/strings.xml
 +++ b/android/app/src/main/res/values-ko/strings.xml
 @@ -92,7 +92,7 @@
@@ -677,6 +972,15 @@ index 16d1da109fe7ee2840a2e4ff6c1178c5e3e00003..fdd57d21f71586f354329072cd6354e6
      <string name="settings_version_is_available">%1$s 버전을 사용할 수 있어요</string>
      <string name="settings_you_have_install_over">현재 %1$s 버전이에요. 덮어서 설치해도 세이브, 팩, 설정은 유지돼요.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · 출처: %3$s</string>
+@@ -694,7 +694,7 @@
+         <item>다크</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>바나나</item>
++        <item>검</item>
+         <item>단색</item>
+         <item>내 그림</item>
+     </string-array>
 @@ -1118,7 +1118,7 @@
      <string name="prepare_simulated">" (시뮬레이션)"</string>
      <string name="prepare_starting">시작하는 중…</string>
@@ -696,7 +1000,7 @@ index 16d1da109fe7ee2840a2e4ff6c1178c5e3e00003..fdd57d21f71586f354329072cd6354e6
      <string name="prepare_save_default_earlier">" (기본값: 이전 버전에서 쓰던 게임 옆의 세이브. 다음 게임 시작 때 앱 저장 공간(%1$s)으로 복사해서 거기서 플레이하며, 이 폴더는 절대 바뀌지 않아요)"</string>
      <string name="prepare_save_default_in_app_copied">" (기본값: 앱 저장 공간. %1$s에서 복사했으며 원본은 그대로 유지돼요)."</string>
 diff --git a/android/app/src/main/res/values-pl/strings.xml b/android/app/src/main/res/values-pl/strings.xml
-index 3c630c20e373e2b8f153aac836bc1bccdeced1cb..23a811431c479123c14903e538ec037f114e34b5 100644
+index 3c630c20e373e2b8f153aac836bc1bccdeced1cb..511e80a8c821eaaf4a49822136ff62654014e3bf 100644
 --- a/android/app/src/main/res/values-pl/strings.xml
 +++ b/android/app/src/main/res/values-pl/strings.xml
 @@ -92,7 +92,7 @@
@@ -735,6 +1039,15 @@ index 3c630c20e373e2b8f153aac836bc1bccdeced1cb..23a811431c479123c14903e538ec037f
      <string name="settings_version_is_available">Dostępna wersja %1$s</string>
      <string name="settings_you_have_install_over">Masz: %1$s. Zainstaluj na wierzchu: zapisy, pakiety i ustawienia zostają.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · z %3$s</string>
+@@ -706,7 +706,7 @@
+         <item>Ciemny</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Banany</item>
++        <item>Miecze</item>
+         <item>Jednolite</item>
+         <item>Mój obraz</item>
+     </string-array>
 @@ -1142,7 +1142,7 @@
      <string name="prepare_simulated">" (symulacja)"</string>
      <string name="prepare_starting">Uruchamianie…</string>
@@ -754,7 +1067,7 @@ index 3c630c20e373e2b8f153aac836bc1bccdeced1cb..23a811431c479123c14903e538ec037f
      <string name="prepare_save_default_earlier">" (domyślnie: twój zapis z wcześniejszej wersji, obok gry. Następne uruchomienie gry kopiuje go do pamięci aplikacji, %1$s, i gra z niej; ten folder nigdy nie jest zmieniany)"</string>
      <string name="prepare_save_default_in_app_copied">" (domyślnie: w pamięci aplikacji; skopiowany z %1$s, który zostaje bez zmian)."</string>
 diff --git a/android/app/src/main/res/values-tr/strings.xml b/android/app/src/main/res/values-tr/strings.xml
-index ed5eb698760a3500f0c05cb391c2fd3b415c9fda..06431064fba72d8081e6bd9a1d5a013de21ee7c3 100644
+index ed5eb698760a3500f0c05cb391c2fd3b415c9fda..5eb3c95b6eefb5cd131cced6480b6971445cab8e 100644
 --- a/android/app/src/main/res/values-tr/strings.xml
 +++ b/android/app/src/main/res/values-tr/strings.xml
 @@ -92,7 +92,7 @@
@@ -793,6 +1106,15 @@ index ed5eb698760a3500f0c05cb391c2fd3b415c9fda..06431064fba72d8081e6bd9a1d5a013d
      <string name="settings_version_is_available">Sürüm %1$s hazır</string>
      <string name="settings_you_have_install_over">Sizde şu var: %1$s. Üzerine kurun: kayıtlar, paketler ve ayarlar korunur.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · kaynak: %3$s</string>
+@@ -698,7 +698,7 @@
+         <item>Koyu</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Muzlar</item>
++        <item>Kılıçlar</item>
+         <item>Düz</item>
+         <item>Benim resmim</item>
+     </string-array>
 @@ -1126,7 +1126,7 @@
      <string name="prepare_simulated">" (simüle)"</string>
      <string name="prepare_starting">Başlıyor…</string>
@@ -812,7 +1134,7 @@ index ed5eb698760a3500f0c05cb391c2fd3b415c9fda..06431064fba72d8081e6bd9a1d5a013d
      <string name="prepare_save_default_earlier">" (varsayılan: oyunun yanındaki, önceki bir sürümden kaydınız. Oyunun bir sonraki başlatması onu uygulamanın depolamasına, %1$s, kopyalar ve oradan oynar; bu klasör asla değişmez)"</string>
      <string name="prepare_save_default_in_app_copied">" (varsayılan: uygulamanın depolamasında; %1$s konumundan kopyalandı, o olduğu gibi kalır)."</string>
 diff --git a/android/app/src/main/res/values-uk/strings.xml b/android/app/src/main/res/values-uk/strings.xml
-index 836b2dacf4e8edaf344c762900f8680b24da4b57..3f9767c7db32ad2489f043c70b6ed65c661bfacb 100644
+index 836b2dacf4e8edaf344c762900f8680b24da4b57..90214846af0626915066e0a3e8b9ad051ca02dd4 100644
 --- a/android/app/src/main/res/values-uk/strings.xml
 +++ b/android/app/src/main/res/values-uk/strings.xml
 @@ -92,7 +92,7 @@
@@ -851,6 +1173,15 @@ index 836b2dacf4e8edaf344c762900f8680b24da4b57..3f9767c7db32ad2489f043c70b6ed65c
      <string name="settings_version_is_available">Доступна версія %1$s</string>
      <string name="settings_you_have_install_over">У вас встановлено %1$s. Встановіть поверх: збереження, паки та налаштування залишаться.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · джерело: %3$s</string>
+@@ -706,7 +706,7 @@
+         <item>Темна</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Банани</item>
++        <item>Мечі</item>
+         <item>Однотонний</item>
+         <item>Моє зображення</item>
+     </string-array>
 @@ -1142,7 +1142,7 @@
      <string name="prepare_simulated">" (симуляція)"</string>
      <string name="prepare_starting">Запуск…</string>
@@ -870,7 +1201,7 @@ index 836b2dacf4e8edaf344c762900f8680b24da4b57..3f9767c7db32ad2489f043c70b6ed65c
      <string name="prepare_save_default_earlier">" (за замовчуванням: ваше збереження з попередньої версії поруч із грою. Під час наступного запуску гри воно скопіюється у сховище додатка, %1$s, і використовуватиметься звідти; ця папка ніколи не змінюється)"</string>
      <string name="prepare_save_default_in_app_copied">" (за замовчуванням: у сховищі додатка; скопійовано з %1$s, яку залишено без змін)."</string>
 diff --git a/android/app/src/main/res/values-zh-rCN/strings.xml b/android/app/src/main/res/values-zh-rCN/strings.xml
-index 2b7f1e72cf12b53191df85e2d71b6b0fb10253a5..6413f772bbefcb9eee527b67e2485fa637f67925 100644
+index 2b7f1e72cf12b53191df85e2d71b6b0fb10253a5..5ca1c381e23930ec6e111f2afa254b70323d6326 100644
 --- a/android/app/src/main/res/values-zh-rCN/strings.xml
 +++ b/android/app/src/main/res/values-zh-rCN/strings.xml
 @@ -92,7 +92,7 @@
@@ -909,6 +1240,15 @@ index 2b7f1e72cf12b53191df85e2d71b6b0fb10253a5..6413f772bbefcb9eee527b67e2485fa6
      <string name="settings_version_is_available">版本 %1$s 可用</string>
      <string name="settings_you_have_install_over">你当前的版本是 %1$s。直接覆盖安装：存档、游戏包和设置都会保留。</string>
      <string name="settings_apk_size_from">%1$s · %2$s · 来自 %3$s</string>
+@@ -694,7 +694,7 @@
+         <item>深色</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>香蕉</item>
++        <item>剑</item>
+         <item>纯色</item>
+         <item>我的图片</item>
+     </string-array>
 @@ -1118,7 +1118,7 @@
      <string name="prepare_simulated">（模拟）</string>
      <string name="prepare_starting">正在开始…</string>
@@ -928,7 +1268,7 @@ index 2b7f1e72cf12b53191df85e2d71b6b0fb10253a5..6413f772bbefcb9eee527b67e2485fa6
      <string name="prepare_save_default_earlier">（默认：你早期版本的存档，位于游戏旁边。游戏下次启动时会把它复制到应用存储 %1$s 中，并从那里游玩；此文件夹不会被更改）</string>
      <string name="prepare_save_default_in_app_copied">（默认：在应用存储中；从 %1$s 复制而来，原文件夹保持不变）。</string>
 diff --git a/android/app/src/main/res/values-zh-rTW/strings.xml b/android/app/src/main/res/values-zh-rTW/strings.xml
-index ce1dab937c25d367dd19f715af148af0fcec3ae5..e9d0db588bb85990de883bf3fcb6b45f9a80e2f9 100644
+index ce1dab937c25d367dd19f715af148af0fcec3ae5..fc063ae82e6b4c98f9a75a8f8d9d805f87c49536 100644
 --- a/android/app/src/main/res/values-zh-rTW/strings.xml
 +++ b/android/app/src/main/res/values-zh-rTW/strings.xml
 @@ -92,7 +92,7 @@
@@ -967,6 +1307,15 @@ index ce1dab937c25d367dd19f715af148af0fcec3ae5..e9d0db588bb85990de883bf3fcb6b45f
      <string name="settings_version_is_available">版本 %1$s 可用</string>
      <string name="settings_you_have_install_over">你當前的版本是 %1$s。直接覆蓋安裝：存檔、遊戲包和設定都會保留。</string>
      <string name="settings_apk_size_from">%1$s · %2$s · 來自 %3$s</string>
+@@ -694,7 +694,7 @@
+         <item>深色</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>香蕉</item>
++        <item>劍</item>
+         <item>純色</item>
+         <item>我的圖片</item>
+     </string-array>
 @@ -1118,7 +1118,7 @@
      <string name="prepare_simulated">（模擬）</string>
      <string name="prepare_starting">正在開始…</string>
@@ -1000,7 +1349,7 @@ index 16b3368a4ae347e0021f866724525ba6cb39d7d6..cbc0e57653b1b2e95134659b0c1e3ddd
      <!-- The launcher's palette (Ui.java, themes.xml): ripe banana on a light grey home, peel brown and the icon's leaf green. values-night has the dark set -->
      <color name="bn_bg">#FFECECEE</color>            <!-- the screen: light grey, as the Switch 2 home -->
 diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
-index 39804041ec10912f1861f4a080e15fcc87ac0ceb..183f40523855e39bf7270c04b480b18fcffd92fc 100644
+index 39804041ec10912f1861f4a080e15fcc87ac0ceb..7faa56889836366d65f590955f65ce28e11ef387 100644
 --- a/android/app/src/main/res/values/strings.xml
 +++ b/android/app/src/main/res/values/strings.xml
 @@ -105,7 +105,7 @@
@@ -1039,6 +1388,15 @@ index 39804041ec10912f1861f4a080e15fcc87ac0ceb..183f40523855e39bf7270c04b480b18f
      <string name="settings_version_is_available">Version %1$s is available</string>
      <string name="settings_you_have_install_over">You have %1$s. Install over it: saves, packs and settings are kept.</string>
      <string name="settings_apk_size_from">%1$s · %2$s · from %3$s</string>
+@@ -745,7 +745,7 @@
+         <item>Dark</item>
+     </string-array>
+     <string-array name="arr_background">
+-        <item>Bananas</item>
++        <item>Swords</item>
+         <item>Plain</item>
+         <item>My picture</item>
+     </string-array>
 @@ -1195,7 +1195,7 @@
      <string name="prepare_simulated">" (simulated)"</string>
      <string name="prepare_starting">Starting…</string>
