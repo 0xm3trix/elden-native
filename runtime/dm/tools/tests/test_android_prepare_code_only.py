@@ -54,7 +54,9 @@ class Wiring(unittest.TestCase):
 
     def test_a_code_only_job_has_no_shader_chain_and_needs_no_library(self):
         s = (OD / 'Job.java').read_text(encoding='utf-8')
-        self.assertIn('if (codeOnly()) return false;', s)   # apkChanged
+        self.assertIn('if (codeOnly()) return ShaderLibs.requiresPreparation(titleId());', s)   # migrate old jobs
+        self.assertIn('if (on && ShaderLibs.requiresPreparation(titleId())) return;', s)
+        self.assertIn('if (ShaderLibs.requiresPreparation(titleId())) return false;', s[s.index('boolean canSkipShaders()'):])
         self.assertIn('codeOnly() || Outputs.libraryComplete', s)   # dropMissing
 
     def test_pack_zip_does_not_need_a_library(self):

@@ -2,6 +2,8 @@
 
 ## Standalone Play APK
 
+Current builds require all 21,258 profile shaders before Play. On a fresh install, verify that preparation offers no skip option and that a paused job resumes. On an upgrade, verify that a complete, compatible library opens without rebuilding and an older code-only install requires shader preparation. Earlier notes about optional preparation apply to older builds.
+
 ### GPU timing and visibility checks
 
 Run `python gpu-steps.py draft/phone/0400F5802371E000-20261214-181907.log --first 10015 --last 10081` for the seven complete profiled frames in the gate view. The 31.32–32.42 ms totals include instrumentation. The largest group (two 1080p colour attachments and depth) took 8.10 ms across about 44 steps. The 4096-square depth group took 4.62 ms and the six-colour 1080p group took 3.91 ms. Target dimensions describe allocations, not active viewport sizes. A step can include earlier compute commands. The optional --shader grouping uses only the first listed shader pair, so do not assign a whole step's cost to an individual shader.

@@ -13,7 +13,7 @@ final class ShaderState {
     private ShaderState() {}
 
     /** Why the shader layer does not build a game's shaders while it plays: it does (NONE), not a Switch 2 title, the player's switch, a line of the game's own, or no folder to build in */
-    enum Off { NONE, NOT_SWITCH2, SWITCH, ENV, UNWRITABLE }
+    enum Off { NONE, REQUIRED, NOT_SWITCH2, SWITCH, ENV, UNWRITABLE }
 
     private static final Pattern ENV_OFF = Pattern.compile("(^|[\\s;,])DM_VK_LAYER\\s*=\\s*0\\s*($|[\\s;,])");
 

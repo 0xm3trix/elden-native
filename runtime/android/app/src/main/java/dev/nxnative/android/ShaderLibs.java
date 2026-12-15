@@ -34,6 +34,21 @@ import java.util.TreeSet;
 final class ShaderLibs {
     private ShaderLibs() {}
 
+    // Elden Native needs the whole profile before Play. The optional runtime
+    // layer can still collect additional shaders that the profile does not list.
+    static boolean requiresPreparation(String titleId) {
+        return "0400F5802371E000".equalsIgnoreCase(titleId);
+    }
+
+    static String preparationProblem(File file, String titleId, String chain, String abi, String inputs, int total) {
+        Header h = header(file);
+        if (h == null || !chain.equals(h.vkChain) || total <= 0 || h.entryCount < total ||
+                importProblem(h, file.length(), titleId, chain, abi, null, inputs) != null) {
+            return "A complete shader library is required. Choose Prepare shaders before playing.";
+        }
+        return null;
+    }
+
     static final int MAGIC = 0x4B56534D;   // dmsh_abi_vk.h DMSH_VK_LIB_MAGIC, DMSH_VK_LIB_VERSION
     static final int VERSION = 1;
 
@@ -55,6 +70,7 @@ final class ShaderLibs {
 
     /** The header of a library file; null when it is not one this app reads (short, another magic or format) */
     static Header header(File lib) {
+        if (lib == null) return null;
         byte[] h = new byte[128];
         try (RandomAccessFile f = new RandomAccessFile(lib, "r")) {
             f.readFully(h);

@@ -80,7 +80,7 @@ final class Job {
         for (String s : STEPS) steps.put(s, new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.put("steps", steps);
         Job j = new Job(fileOf(r.work), o);
-        if (codeOnly) j.codeOnly(true);
+        if (codeOnly && !ShaderLibs.requiresPreparation(r.titleId)) j.codeOnly(true);
         return j;
     }
 
@@ -90,6 +90,8 @@ final class Job {
      * into a real pack: its rebuild goes to ondevice/fake-pack.
      */
     static Job adopt(DumpCheck.Result r, File packDir, boolean code, boolean shaders) throws JSONException {
+        if (ShaderLibs.requiresPreparation(r.titleId) && !shaders)
+            shaders = Pack.libraryProblem(packDir, r.titleId) != null;
         Job j = create(r, packDir);
         boolean fake = "fake".equals(BuildConfig.NX_PACK_ENGINE);
         boolean ready = !code && !shaders;
@@ -139,7 +141,7 @@ final class Job {
 
     /** Whether the job's translated shaders came from another chain (or engine) than this APK's: then they are translated again */
     synchronized boolean apkChanged() {
-        if (codeOnly()) return false;   // no translated shaders in it
+        if (codeOnly()) return ShaderLibs.requiresPreparation(titleId());   // migrate jobs saved by older builds
         JSONObject a = o.optJSONObject("apk"), b = apk();
         if (a == null) return true;
         for (String k : new String[] {"engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source"}) if (!b.optString(k).equals(a.optString(k))) return true;
@@ -148,6 +150,7 @@ final class Job {
 
     /** Starts the chain's steps over with this APK's versions; the caller deletes their outputs */
     synchronized void resetChainSteps() throws JSONException {
+        if (codeOnly() && ShaderLibs.requiresPreparation(titleId())) codeOnly(false);
         if (codeOnly()) {   // no shader step to start over: nothing of the job depends on the chain
             o.put("apk", apk());
             return;
@@ -197,6 +200,7 @@ final class Job {
     /** Whether the job makes the game's code: a whole Prepare, or an adopted pack's code update (adopt's redo_code; an adopted job from before that field: no) */
     synchronized boolean redoesCode() { return o.optBoolean("redo_code", !o.has("adopted")); }
     synchronized void codeOnly(boolean on) {
+        if (on && ShaderLibs.requiresPreparation(titleId())) return;
         try {
             o.put("code_only", on);
             if (on) for (String s : STEPS) if (s.equals("split") || s.equals("shaders")) stepState(s, "done");
@@ -479,6 +483,7 @@ final class Job {
      * can finish without them (codeOnly: the pack step packs with no library), so a translation that keeps failing or waiting never keeps the game from playing
      */
     synchronized boolean canSkipShaders() {
+        if (ShaderLibs.requiresPreparation(titleId())) return false;
         if (codeOnly() || !("paused".equals(state()) || "failed".equals(state()))) return false;
         int n = next();
         return n >= 0 && (STEPS[n].equals("split") || STEPS[n].equals("shaders"));

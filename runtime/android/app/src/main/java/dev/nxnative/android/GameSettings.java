@@ -247,6 +247,7 @@ final class GameSettings {
      * (Prefs.gameEnv), or no folder to build in (ShaderLibs.layerWritable)
      */
     static ShaderState.Off layerOff(android.content.Context c, File dir, String titleId) {
+        if (ShaderLibs.requiresPreparation(titleId)) return ShaderState.Off.REQUIRED;
         return ShaderState.layerOff(titleId, Prefs.layerBuild(c, titleId), Prefs.gameEnv(c, titleId), ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId)));
     }
 

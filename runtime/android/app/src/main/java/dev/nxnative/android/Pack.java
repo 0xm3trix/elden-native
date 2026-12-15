@@ -114,6 +114,7 @@ final class Pack {
      * the older ABIs its host also plays, DMSH_VK_ABI_COMPAT), null when none; only asked when {@link #libraryProblem} finds this version's missing
      */
     static File playableLibrary(File dir, String titleId) {
+        if (ShaderLibs.requiresPreparation(titleId)) return null;
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
 
@@ -140,6 +141,7 @@ final class Pack {
      * library of this APK's own ABI and inputs plays, and the shader layer builds what it lacks while the game runs. gameEnv: the player's own lines for the game (Prefs.gameEnv)
      */
     static boolean shaderUpdateOptional(File dir, String titleId, String gameEnv) {
+        if (ShaderLibs.requiresPreparation(titleId)) return false;
         Profile p = Profile.of(titleId);
         return p != null && libraryOf(dir) == null && ShaderLibs.optionalUpdate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, p.shaderInputs, gameEnv) != null
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));   // (no folder to build in: the layer cannot fill what the older library lacks)
@@ -150,6 +152,7 @@ final class Pack {
      * APK's library is missing, an older one of its ABI and the profile's inputs plays, the layer covers the game (it verifies what is played afterwards) and the sample size is not 0
      */
     static File sampledKeepCandidate(File dir, String titleId, String gameEnv) {
+        if (ShaderLibs.requiresPreparation(titleId)) return null;
         Profile p = Profile.of(titleId);
         return p == null || libraryOf(dir) != null ? null
                 : ShaderLibs.sampleCandidate(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, BuildConfig.NX_DMSH_VK_ABI_SAME, p.shaderInputs, gameEnv);
@@ -173,6 +176,7 @@ final class Pack {
      * one whose layer has no folder it can be built in (ShaderLibs.layerWritable: the host would have no layer and an empty library, so nothing would be drawn)
      */
     static boolean shadersOnDemand(File dir, String titleId, String gameEnv) {
+        if (ShaderLibs.requiresPreparation(titleId)) return false;
         return Profile.of(titleId) != null && ShaderLibs.onDemand(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT, gameEnv)
                 && ShaderLibs.layerWritable(dir, ShaderLibs.tempOf(titleId));
     }
@@ -184,7 +188,10 @@ final class Pack {
     }
 
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
-    static File legacyLibrary(File dir, String titleId) { return ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }
+    static File legacyLibrary(File dir, String titleId) {
+        if (ShaderLibs.requiresPreparation(titleId)) return null;
+        return ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN);
+    }
 
     /**
      * The first module whose code is unfinished: its &lt;module&gt;.android.key is missing (scripts/pack_android.py removes it before a rewrite and writes it last,
@@ -209,6 +216,12 @@ final class Pack {
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
         if (lib != null) {
+            if (ShaderLibs.requiresPreparation(titleId)) {
+                if (prof == null) return "Missing game profile.";
+                String issue = ShaderLibs.preparationProblem(lib, titleId, BuildConfig.NX_DMSH_VK_CHAIN,
+                        BuildConfig.NX_DMSH_VK_ABI, inputs, prof.shaderTotal);
+                if (issue != null) return issue;
+            }
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
             // loads but lacks or misplaces shaders, and the pack step would refuse to take it
             if ("unknown".equals(inputs)) return null;

@@ -1019,7 +1019,7 @@ final class Ondevice {
             Profile prof = Profile.of(r.titleId);   // DumpCheck refused a dump without one
             // A game the shader layer covers (ShaderLibs.layerCovers) is prepared without shaders: it plays when its code is done and builds shaders while it runs; the whole set
             // is a later, optional step (or "Also build all shaders now"). Any other game keeps the whole Prepare
-            boolean covered = ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));
+            boolean covered = !ShaderLibs.requiresPreparation(r.titleId) && ShaderLibs.layerCovers(r.titleId, Prefs.layerEnv(a, r.titleId));
             // what it makes, how long, and the space it needs, plainly; where the files go is in Details
             String head = (r.version == 0 ? Tx.s(R.string.prepare_base_game) : "Update " + r.version) + (r.untested ? Tx.s(R.string.prepare_untested_version_try_anyway) : "") + ", " + r.dlc + " DLC.\n\n";
             String space = Tx.s(R.string.prepare_n_nneeds_about_1_5) + String.format(Locale.getDefault(), "%.1f", r.free / 1073741824.0) + Tx.s(R.string.prepare_gb_free_now);

@@ -28,6 +28,12 @@ import java.util.List;
 public final class ShaderLibsJvmTest {
     public static void main(String[] a) {
         switch (a[0]) {
+            case "required": {
+                boolean required = ShaderLibs.requiresPreparation(a[2]);
+                boolean ready = ShaderLibs.preparationProblem(new File(a[1]), a[2], a[3], a[4], a[5], Integer.parseInt(a[6])) == null;
+                System.out.println("required " + (required ? (ready ? "ready" : "blocked") : "optional"));
+                break;
+            }
             case "updating":
                 System.out.println("updating " + ShaderLibs.updatingText(java.util.Locale.ROOT, Long.parseLong(a[1]), Long.parseLong(a[2]), a[3].equals("-") ? "" : a[3], a[4].equals("1")));
                 break;

@@ -665,6 +665,11 @@ public final class PackService extends Service {
             Outputs.finish(split);   // every output synced, then the marker: a reboot after the step is recorded done cannot leave cut tables accepted in split/
             // the scan results go only once job.json records the split done (work()): a kill before that resumes from them instead of scanning everything again
         }
+        if (s.equals("pack") && ShaderLibs.requiresPreparation(j.titleId())) {
+            String problem = Pack.libraryProblem(pack, j.titleId());
+            if (problem != null) return problem;
+            if (!ShaderLibs.whole(Pack.libraryOf(pack), j.titleId())) return "Shader library is damaged";
+        }
         long t = j.stepTotal(i);
         j.stepProgress(s, t > 0 ? t : 1, t > 0 ? t : 1, "");
         return null;

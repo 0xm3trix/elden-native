@@ -25,7 +25,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
 2. Open **Elden Native**, tap **+**, and choose **A .nup or .nsp file (used where it is)**.
 3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
-4. Tap **Prepare**. If asked about shaders, leave the option to build them all now off for a quicker first launch. Turn it on if you prefer to wait longer up front for smoother first visits to new areas.
+4. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume. If an older APK shows **Also build all shaders now**, turn it on.
 5. When preparation finishes, tap **Play**. The first launch can take longer while the app builds graphics pipelines.
 
 ## Graphics and performance
@@ -49,7 +49,7 @@ For updates with the same package ID, open the newer APK and tap **Update**. If 
 ## Quick fixes
 
 - **The game file disappeared from the list.** Tap **+** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
-- **Some objects are missing on first launch.** Let shader building finish. If the issue persists, check your GPU driver selection.
+- **Play is unavailable after an update.** Finish shader preparation. Elden Native reuses a complete, compatible shader library.
 - **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
 
 Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). This repository includes the [full runtime source](runtime/). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).

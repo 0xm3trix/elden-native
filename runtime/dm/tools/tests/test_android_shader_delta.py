@@ -348,6 +348,23 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.rstrip('\n').split(' ', 1)[1]
 
+    def test_elden_requires_current_complete_library(self):
+        p = self.tmp / 'required/v-222222222222/dmsh_vk.lib'
+        game, chain, abi, inputs = '0400F5802371E000', '222222222222', '0123456789ab', '5dd843bed8d1'
+
+        def check(title=game, version=chain, stamp=inputs, total=1):
+            return self.java('required', p, title, version, abi, stamp, total)
+
+        self.assertEqual(check(GAME), 'optional')
+        self.assertEqual(check(), 'blocked')
+        write_lib(p, chain, game=game, abi=abi, inputs=inputs, shaders=[('00000000000000aa', [spirv(10, 1)], b'')])
+        self.assertEqual(check(), 'ready')
+        self.assertEqual(check(total=2), 'blocked')
+        self.assertEqual(check(version='333333333333'), 'blocked')
+        self.assertEqual(check(stamp='111111111111'), 'blocked')
+        p.write_bytes(p.read_bytes()[:-1])
+        self.assertEqual(check(), 'blocked')
+
     def test_card_updating_text(self):
         # the game card's state while the background shader update runs (MainActivity.updateTick)
         self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852 \u00b7 about 12 min left')
