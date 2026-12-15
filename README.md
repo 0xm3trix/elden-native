@@ -1,5 +1,7 @@
 # Elden Native
 
+**[Download Elden Native for Android](https://github.com/0xm3trix/elden-native/releases/download/v0.1-bringup/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/tag/v0.1-bringup)
+
 Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game file. Elden Native prepares the game and builds shaders on your phone. You don’t need a PC.
 
 **The APK does not include the game.** This experimental build supports version **1.0.1** of Tarnished Edition.
@@ -12,7 +14,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 
 ## Install Elden Native
 
-1. If you already received **Elden-Native.apk**, open it from **Downloads**. Otherwise, check [Releases](https://github.com/0xm3trix/elden-native/releases) for the APK under **Assets**. If no APK is listed, ask the person who shared the project for the build. GitHub’s source ZIP won’t install on Android.
+1. Tap the download link above, then open **Elden-Native.apk** from **Downloads**. If you see a 404 error, sign in to GitHub in your phone’s browser with an account that has access to this private repository.
 2. If Android asks for permission, open **Settings** from the prompt and enable **Allow from this source** for the browser or file manager you used. Return to the installer and tap **Install**. You can turn that permission off afterward.
 3. Tap **Open**. Look for the gold sword icon on your home screen or in the app drawer.
 
