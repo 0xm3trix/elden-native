@@ -251,7 +251,7 @@ index f4a5c1fe61a4d27ca0bc0a679a136b8b0d2b3deb..00781e4b9e64e01adb4e7dec12ec6a0e
      /** The build tag with its mark:"<tag> · official", "<tag> · unofficial build", or the tag alone (test app) */
      static String tag(String tag, boolean play, String[] signers) {
 diff --git a/android/app/src/main/java/dev/nxnative/android/Ui.java b/android/app/src/main/java/dev/nxnative/android/Ui.java
-index 3a2efd8b181deb4eca1b0a0c3610dfc73bc2a939..0ee517beaae0b886be09da1584986e942ac3fc56 100644
+index 3a2efd8b181deb4eca1b0a0c3610dfc73bc2a939..58897296929d8a2b889fadfa68ea1e868d5f7a01 100644
 --- a/android/app/src/main/java/dev/nxnative/android/Ui.java
 +++ b/android/app/src/main/java/dev/nxnative/android/Ui.java
 @@ -148,7 +148,7 @@ final class Ui {
@@ -263,6 +263,80 @@ index 3a2efd8b181deb4eca1b0a0c3610dfc73bc2a939..0ee517beaae0b886be09da1584986e94
                  android.widget.Toast.makeText(c, Tx.s(R.string.common_details_copied), android.widget.Toast.LENGTH_SHORT).show();
              });
              copy.setPadding(dp(c, 4), 0, dp(c, 4), 0);
+@@ -558,13 +558,13 @@ final class Ui {
+         return r;
+     }
+ 
+-    /** The banana with a face in a leaf-green circle (Home's header) */
++    /** Elden Native emblem (Home's header) */
+     static ImageView badge(Context c, int sizeDp) {
+         ImageView v = new ImageView(c);
+-        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_banana_happy), -0.16f));   // the banana fills more of the circle
++        v.setImageDrawable(new android.graphics.drawable.InsetDrawable(c.getDrawable(R.drawable.ic_launcher_foreground), -0.22f));
+         GradientDrawable g = new GradientDrawable();
+         g.setShape(GradientDrawable.OVAL);
+-        g.setColor(0xFF1E5B3A);
++        g.setColor(c.getColor(R.color.ic_launcher_background));
+         v.setBackground(g);
+         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
+         v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+diff --git a/android/app/src/main/res/drawable/ic_launcher.xml b/android/app/src/main/res/drawable/ic_launcher.xml
+index b1452663a16111b8bfc8d4a7ce37aa5579c25a4d..278d3661c4a7a0eb9201a88bf7967841693a619f 100644
+--- a/android/app/src/main/res/drawable/ic_launcher.xml
++++ b/android/app/src/main/res/drawable/ic_launcher.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Legacy (non-adaptive) icon: a rounded green square with the banana and the variant's badge. The manifest uses @mipmap/ic_launcher (adaptive) -->
++<!-- Legacy (non-adaptive) icon: the Elden Native emblem on a rounded square. The manifest uses @mipmap/ic_launcher (adaptive) -->
+ <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+     <item android:drawable="@drawable/ic_launcher_legacy_bg" />
+     <item android:drawable="@drawable/ic_launcher_foreground" />
+diff --git a/android/app/src/main/res/drawable/ic_launcher_foreground.xml b/android/app/src/main/res/drawable/ic_launcher_foreground.xml
+index 9f69e17dc10ae207d456ea0385081ffed5128da9..469e6e8f6cbf5dd82359242590c1fda93731e679 100644
+--- a/android/app/src/main/res/drawable/ic_launcher_foreground.xml
++++ b/android/app/src/main/res/drawable/ic_launcher_foreground.xml
+@@ -1,6 +1,18 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- The happy banana (the launcher header's face, ic_banana_happy.xml; inside the 66 dp safe circle, clear of the badge) and the variant's badge (src/variant-test or src/variant-play, picked by -PnxPlay in build.gradle) -->
+-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:drawable="@drawable/ic_banana_happy" />
+-    <item android:drawable="@drawable/ic_launcher_badge" />
+-</layer-list>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp" android:height="108dp"
++    android:viewportWidth="108" android:viewportHeight="108">
++    <path android:pathData="M49,28 C23,32 18,69 45,79 C34,72 29,64 29,54 C29,42 37,33 49,28 Z M59,28 C85,32 90,69 63,79 C74,72 79,64 79,54 C79,42 71,33 59,28 Z M38,38 L48,38 L54,40 L60,38 L69,38 L70,48 L64,42 L49,42 L49,52 L59,52 L64,47 L64,61 L59,56 L49,56 L49,67 L63,67 L71,59 L68,71 L59,71 L54,68 L49,71 L38,71 L42,66 L42,43 Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:startX="43" android:startY="28" android:endX="61" android:endY="79">
++                <item android:offset="0" android:color="#FFF7CA" />
++                <item android:offset="0.42" android:color="#E6AA49" />
++                <item android:offset="0.65" android:color="#FFEBA1" />
++                <item android:offset="1" android:color="#BF7727" />
++            </gradient>
++        </aapt:attr>
++    </path>
++    <path android:fillColor="#FFF3B9" android:pathData="M54,22 Q55.4,29.7 63,31 Q55.4,32.3 54,39 Q52.6,32.3 45,31 Q52.6,29.7 54,22 Z M54,72 Q55.5,77.5 62,79 Q55.5,80.5 54,86 Q52.5,80.5 46,79 Q52.5,77.5 54,72 Z" />
++    <path android:fillColor="#76410E" android:fillAlpha="0.42" android:pathData="M42,43 L45.5,46.5 L45.5,63 L42,66 Z M49,52 L59,52 L64,47 L61,54 L45.5,54 Z M38,71 L42,66 L45.5,63 L49,67 L63,67 L71,59 L65,69 L47,69 Z" />
++</vector>
+diff --git a/android/app/src/main/res/drawable/ic_launcher_monochrome.xml b/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
+index 12a1069bb8d7016493e4680ad19a6025f6c1ea65..7d64f84c9dc4a2f83d51d64973b7c246028b1e12 100644
+--- a/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
++++ b/android/app/src/main/res/drawable/ic_launcher_monochrome.xml
+@@ -1,5 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item android:drawable="@drawable/ic_banana_happy_mono" />
+-    <item android:drawable="@drawable/ic_launcher_badge_mono" />
+-</layer-list>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp" android:height="108dp"
++    android:viewportWidth="108" android:viewportHeight="108">
++    <path android:fillColor="#FFFFFFFF" android:pathData="M49,28 C23,32 18,69 45,79 C34,72 29,64 29,54 C29,42 37,33 49,28 Z M59,28 C85,32 90,69 63,79 C74,72 79,64 79,54 C79,42 71,33 59,28 Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M54,22 Q55.4,29.7 63,31 Q55.4,32.3 54,39 Q52.6,32.3 45,31 Q52.6,29.7 54,22 Z M54,72 Q55.5,77.5 62,79 Q55.5,80.5 54,86 Q52.5,80.5 46,79 Q52.5,77.5 54,72 Z" />
++    <path android:fillColor="#FFFFFFFF" android:pathData="M38,38 L48,38 L54,40 L60,38 L69,38 L70,48 L64,42 L49,42 L49,52 L59,52 L64,47 L64,61 L59,56 L49,56 L49,67 L63,67 L71,59 L68,71 L59,71 L54,68 L49,71 L38,71 L42,66 L42,43 Z" />
++</vector>
 diff --git a/android/app/src/main/res/values-ar/strings.xml b/android/app/src/main/res/values-ar/strings.xml
 index d589b6e546f9af031bfb8745e81c43b54c528b9b..0ec94b71c7a0be25851132620f21cca809510b8e 100644
 --- a/android/app/src/main/res/values-ar/strings.xml
@@ -901,6 +975,20 @@ index ce1dab937c25d367dd19f715af148af0fcec3ae5..e9d0db588bb85990de883bf3fcb6b45f
      <string name="game_present_only_note">此遊戲為實驗性：上限只限制畫面顯示的頻率，不限制遊戲本身。可能出現問題（例如遊戲變慢或變快）。</string>
      <string name="prepare_save_default_earlier">（預設：你早期版本的存檔，位於遊戲旁邊。遊戲下次啟動時會把它複製到應用程式儲存 %1$s 中，並從那裡遊玩；此資料夾不會被更改）</string>
      <string name="prepare_save_default_in_app_copied">（預設：在應用程式儲存中；從 %1$s 複製而來，原資料夾保持不變）。</string>
+diff --git a/android/app/src/main/res/values/colors.xml b/android/app/src/main/res/values/colors.xml
+index 16b3368a4ae347e0021f866724525ba6cb39d7d6..cbc0e57653b1b2e95134659b0c1e3ddd367b03f0 100644
+--- a/android/app/src/main/res/values/colors.xml
++++ b/android/app/src/main/res/values/colors.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <!-- The icon's background (deep green) behind the banana -->
+-    <color name="ic_launcher_background">#FF1E5B3A</color>
++    <!-- Elden Native launcher background -->
++    <color name="ic_launcher_background">#FF0C191B</color>
+ 
+     <!-- The launcher's palette (Ui.java, themes.xml): ripe banana on a light grey home, peel brown and the icon's leaf green. values-night has the dark set -->
+     <color name="bn_bg">#FFECECEE</color>            <!-- the screen: light grey, as the Switch 2 home -->
 diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
 index 39804041ec10912f1861f4a080e15fcc87ac0ceb..183f40523855e39bf7270c04b480b18fcffd92fc 100644
 --- a/android/app/src/main/res/values/strings.xml
