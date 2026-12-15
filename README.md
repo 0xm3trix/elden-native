@@ -30,9 +30,7 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 
 ## Graphics and performance
 
-On the tested REDMAGIC, the system driver sometimes covered the scene in fog or black stripes. For an **Adreno 8xx** phone, open the game card and choose **Performance → GPU driver → Turnip Gen8 V39**. The driver is bundled with the APK and applies only inside Elden Native. On other GPUs, start with the system driver.
-
-We measured around **27–30 FPS** near the Stormveil Castle fog gate on the test phone with frame generation off. Selecting **60 FPS** raises the limit. Actual speed depends on the scene, phone, and temperature.
+Graphics and performance are still being tested and optimized. Frame rates, visual quality, and stability may vary depending on your device. Further improvements are planned for future releases.
 
 ## Protect your saves
 
