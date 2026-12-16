@@ -2,6 +2,68 @@
 
 ## Standalone Play APK
 
+### Experimental 60 FPS timing
+
+In **Performance → Speed**, enable **60 FPS timing** and restart the game. Leave the separate frame rate cap at 60 fps. The switch defaults to off. On Tarnished Edition 1.0.1 it changes mode 13 from 25 ms to the game's 16.67 ms timing in the loaded image. It leaves the other modes alone.
+
+On the REDMAGIC with 1080p output, Dynamic rendering and frame generation off, the title screen went from 40 to 60 FPS. A copied save in Limgrave still ran around 30 FPS with 26–30 ms of GPU work in typical frames. The play timer advanced 60 seconds over 60.4 seconds of wall time. This checks the timer only. Combat and cutscene timing still need testing.
+
+### Limgrave frame pacing
+
+With 60 FPS timing, a 60 FPS cap, native frames and a 60 Hz display, Turnip sometimes spends more than 10 ms per frame presenting while holding the graphics queue lock. If 12 frames take 390–410 ms with over 60 ms spent presenting, the renderer lets other work use the queue for 14 ms between submitting the copy and presenting it for six frames. This can temporarily increase latency. After three consecutive unsuccessful adjustments it waits 120 frames before sampling again. Set `DM_ER_PACING=0` to disable the adjustment.
+
+Tests used a copied save in Limgrave, Turnip Gen8 V39, 1080p Dynamic and `DM_VK_PRESENT_PREWAIT=0`. On the initial test build, looking down at the Site of Grace gave 30.05 FPS before enabling the adjustment and 40.37 and 40.93 FPS in two subsequent 110-frame captures. SurfaceFlinger measured 39.89 FPS over 89 intervals. Facing the open landscape gave 28.22 FPS and 31.93 ms of GPU work.
+
+The build with the cooldown initially stayed around 30 FPS. After a small camera adjustment, SurfaceFlinger measured 32.98 FPS across 89 intervals. These short tests show that the game can display more than 30 native frames per second. They do not establish a sustained rate in combat or while travelling.
+
+### Limgrave landscape shader test
+
+The main geometry pass used a 1152×648 viewport within 1920×1080 targets in both captures. To check the viewport, set `DM_VK_RT_LOG_LINES=2200` and then `DM_VK_RT_LOG=1920x1080` after loading the scene. Look for `vp` in the draw records for fragment shader `1a168d4a5f0a7841`. The scissor and target sizes alone overstate the active area here. Disable the log during timing captures.
+
+Moving 60 instructions past the first discard in the optimized shader left the three texture samples in place. The original averaged 29.08 ms of GPU work and 29.98 FPS over 224 frames. The override averaged 29.76 ms and 29.52 FPS over another 224 frames. The camera angle differed slightly and draw counts averaged 1646 and 1618 respectively. The override showed no clear benefit and was removed.
+
+### Masked color targets on Turnip
+
+In Limgrave, the game binds six color targets in eight slots. When writes to slots 3 through 5 are masked at pass start, the renderer can bind just the first three. It restores the full set before a draw writes to the others. Pending clears keep all targets. Set `DM_ER_TRIM=0` to disable this optimization.
+
+With a fixed camera facing the open landscape, five interleaved 96-frame captures per setting on the test build gave the following results at 1080p Dynamic with frame generation off.
+
+| Pass start | GPU ms/frame | FPS | 95th percentile frame time | Draws/frame |
+| --- | ---: | ---: | ---: | ---: |
+| All targets | 31.27 | 28.76 | 37.48 ms | 1626 |
+| Masked targets omitted | 30.78 | 29.46 | 36.48 ms | 1626 |
+
+Switching back to fewer targets within an open pass added about 15 passes per frame for another 0.06 ms of GPU savings in a shorter run. The build only trims at pass start. These measurements cover a stationary view. Combat, travel and other areas remain untested.
+
+### Turnip render pass reuse
+
+The game records copies of texture objects when it binds render targets. The Turnip renderer now checks the bound image serial when a snapshot address changes. The texture views must still match. Set `DM_ER_RT_SERIAL=0` to compare against address matching. Run `python gpu-steps.py <log> --site` on a full GPU step capture to see which source line closed each pass. Older logs point to the shared barrier inside the pass ending function.
+
+On the REDMAGIC 11S Pro with Turnip Gen8 V39, 1080p Dynamic, 60 FPS timing and frame generation off, five captures per setting covered two stationary views in Limgrave. Each setting had 538 frames.
+
+| Matching | Passes/frame | GPU ms/frame | FPS | 95th percentile frame time |
+| --- | ---: | ---: | ---: | ---: |
+| Address only | 216.3 | 31.27 | 28.27 | 38.07 ms |
+| Address or serial | 181.5 | 30.67 | 28.71 | 37.71 ms |
+
+These are short tests. Combat, transitions and longer sessions still need checking. A separate diagnostic restricted drawing to a 128-pixel square and reached 56.6 FPS over five seconds in gameplay. This measures frame submission with an incomplete picture. It does not measure simulation speed or normal gameplay performance. The full picture often held at 30 FPS even with 24–26 ms GPU time. The cause of that pacing remains open.
+
+### Earlier Vulkan submissions on Turnip
+
+In Limgrave, a long submission included a 4096-square depth pass and a six-color pass. With both draw thresholds at 600, the renderer often stopped in the middle of the six-color pass. Setting `DM_VK_CHUNK=256` lets the GPU start work at an earlier pass boundary. The separate mid-pass threshold `DM_VK_CHUNK_PASS` stays at 600. Set `DM_VK_CHUNK=600` to reproduce the old behavior.
+
+For the warm-phone comparison, the REDMAGIC reported a battery temperature of 43 °C. At the same gate with 1080p Dynamic and native frames, the original threshold averaged 19.19 FPS over 216 frames. The earlier submission averaged 20.86 FPS over 288 frames. The 95th percentile frame time fell from 56.36 to 52.13 ms. The app requested 120 Hz for both settings and the panel stayed at 60 Hz. The final build leaves the display request unchanged.
+
+With the normal 60 Hz request restored, two 86-frame captures per setting in the gate view ran in the order 600, 256, 256, 600. Mean FPS rose from 28.60 to 29.99, GPU time fell from 30.52 to 30.08 ms and the 95th percentile frame time fell from 37.48 to 35.76 ms. Each setting had two frames over 40 ms. No whole frame reached the 16.67 ms budget. These measurements cover a stationary view only.
+
+### Profiling the open landscape in Limgrave
+
+Use `DM_VK_GPUPROF_SPLIT=1` and `DM_VK_GPUPROF=24` for a few seconds, then set both to zero. Run `python gpu-steps.py <log> --split` to rank shader pairs. The profiler splits passes between draws, which changes the workload. It subtracts an estimated minimum cost for each pass shape. Treat the results as a way to prioritize tests. Measure FPS and GPU time separately with profiling off.
+
+In eight profiles facing the landscape near the gate, the pair `9a87cac8c0132868/1a168d4a5f0a7841` averaged 130 draws, 493,377 vertices and 3.27 ms above the estimated minimum per frame. The fragment shader has three discard instructions. Forcing early depth writes could change which surfaces remain visible.
+
+At 1080p Dynamic with Turnip Gen8 V39, the 600-draw mid-pass threshold averaged 29.70 FPS and 30.40 ms GPU time across 480 frames. The 300-draw setting averaged 29.87 FPS and 30.38 ms across 288 frames, and its 99th percentile frame time rose from 39.13 to 43.10 ms. The 1024-draw test in a separate run fell to 27.50 FPS. Optimizing four SPIR-V modules with `spirv-opt -O` yielded 28.87 FPS and 30.97 ms GPU time over 210 frames after restarting. Camera placement and lighting differed slightly between launches. None of the overrides were retained.
+
 ### Output and 3D render resolution
 
 In the game card, open **Performance → Picture**. Output resolution sets the framebuffer for the whole picture. 3D render resolution controls the scene as a percentage of each output dimension. Both apply on the next game launch. Default output is 1920 × 1080 and the default scene setting is Dynamic.
@@ -60,6 +122,14 @@ For development only, python build-standalone.py rebuilds this APK from the modi
 The following historical notes describe the removed debug app dev.nxnative.android. That APK required the separate PC-prepared pack and the original .nup. Its on-device packer was disabled.
 
 ## Site of Grace
+
+### Guidance trail in Stormveil Castle
+
+The two-point ribbon uses hull shader `27118db06d5185c0` and domain shader `a64f3eff8e916f39`. The hull sets four outer levels and two inner levels. When the game provides no explicit mode, the renderer now uses quads with equal spacing and clockwise order for this pair. Look for `patch draw: size 2 mode 0x49` in the log.
+
+With the camera fixed in the corridor, `DM_ER_GRACE_QUADS=0` reproduced the triangular gaps. Restoring the default `1` showed continuous gold strands and individual sparks. Local screenshots are `draft/grace-triangles-before.png` and `draft/grace-quads-after.png`.
+
+### Earlier floating flame test
 
 The installed APK matches draft/ER-grace.apk, draft/ER-test.apk and draft/verified-apk.sha256. This custom debug build uses [Banana Native](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) v0.3.54 (41b24b4) with Vulkan tessellation changes adapted from bf88eb1. Android reports the debug version name 0.1-bringup.
 

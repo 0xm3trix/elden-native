@@ -718,6 +718,23 @@ static int render_cfg_row(const char *build) {
     for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) if (rows[i].build[0] && !strcmp(rows[i].build, build)) return 1;
     return 0;
 }
+// Tarnished Edition 1.0.1 uses a table indexed by flip mode minus four.
+// Mode 13 uses a 25 ms step. Borrow mode 5's step without changing modes
+// used for movies, forced 30 fps sections or the presentation interval.
+static void elden_timing(module_t *m) {
+    const char *rate = getenv("DM_ER_TIMING");
+    if (!rate || strcmp(rate, "60") || strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908")) return;
+    const size_t table = 0x344aa70;
+    if (m->file_image_len < table + 40) return;
+    uint32_t *steps = (uint32_t *)(m->base + table);
+    if (steps[1] != 0x3c888889u || steps[9] != 0x3ccccccdu) {
+        LOG("[RED] ER timing: unexpected frame time table, keeping original timings");
+        return;
+    }
+    steps[9] = steps[1];
+    LOG("ER timing: mode 13 uses 60 fps instead of 40");
+}
+
 // Tarnished Edition 1.0.1. Apply to the private launch image only. The prepared
 // pack and the original game files must remain usable with the default settings.
 static void elden_resolution(module_t *m) {
@@ -753,6 +770,7 @@ static void elden_resolution(module_t *m) {
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     elden_resolution(m);
+    elden_timing(m);
     const char *e = getenv("DM_WINDOW_SIZE");
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
     int r = -1, own = !e || !*e || !strcmp(e, "original");

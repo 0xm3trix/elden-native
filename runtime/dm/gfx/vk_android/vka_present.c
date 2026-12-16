@@ -21,6 +21,7 @@
 #include "vka_present_fit.h"
 #include "vka_ovl.h"
 #include <android/native_window.h>
+#include <unistd.h>
 #include <dlfcn.h>
 #include <math.h>
 #include <stdlib.h>
@@ -860,6 +861,29 @@ void vka_present_picture_size(int cw, int ch, int *pw, int *ph) {
     if (dev) picture_buf(ew, eh, cw, ch, fr);
     *pw = fr[2]; *ph = fr[3];
 }
+// Turnip can fall into a two-refresh cadence on a 60 Hz display. Detect
+// repeated blocking inside present, then briefly let replay submit ahead.
+// Only the present thread touches this state.
+static struct { uint64_t start, blocked; unsigned count, lead, attempts, cooldown; } er;
+
+static void er_present_sample(uint64_t end, uint64_t blocked) {
+    if (er.cooldown) { er.cooldown--; return; }
+    if (!er.start) { er.start = end; return; }
+    er.blocked += blocked;
+    if (++er.count < 12) return;
+
+    // Twelve frames at 30 FPS take 400 ms. Require at least 5 ms per
+    // frame in present so ordinary GPU-bound frames don't trigger a delay.
+    uint64_t span = end - er.start;
+    if (span > 390000000 && span < 410000000 && er.blocked > 60000000) {
+        er.lead = 6;
+        if (++er.attempts >= 3) { er.cooldown = 120; er.attempts = 0; }
+    } else er.attempts = 0;
+    er.count = 0;
+    er.blocked = 0;
+    er.start = er.lead ? 0 : end;
+}
+
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
@@ -998,6 +1022,21 @@ static int present_one(const pq_item *it) {
     void vka_qhold_add(int k, uint64_t ns); uint64_t th0 = now_ns();
     r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, g_fr[k].fence);
     uint64_t th1 = now_ns();
+    int adaptive = !r && !g_fg_on && !it->src && it->period > .016 && it->period < .017 &&
+        g_refresh_ns >= 16000000 && g_refresh_ns <= 17000000 &&
+        V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
+        VKA_ENV("DM_ER_TIMING", 0) == 60 && !VKA_ENV("DM_FPS_LIMIT", 0) && VKA_ENV("DM_ER_PACING", 1);
+    if (!adaptive) memset(&er, 0, sizeof er);
+    int shifted = adaptive && er.lead;
+    if (shifted) {
+        // The copy has been submitted. The existing semaphore keeps the
+        // image ordered while replay uses the queue during this short wait.
+        er.lead--;
+        pthread_mutex_unlock(&V.qmu);
+        usleep(14000);
+        pthread_mutex_lock(&V.qmu);
+    }
+    uint64_t th2 = now_ns();
     VkResult pr = r;
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
@@ -1017,8 +1056,11 @@ static int present_one(const pq_item *it) {
         VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = V.display_timing ? &ptv : NULL, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
         pr = vk.vkQueuePresentKHR(V.q, &pi);
     }
-    vka_qhold_add(0, th1 - th0); vka_qhold_add(1, now_ns() - th1);
+    uint64_t end = now_ns();
+    vka_qhold_add(0, th1 - th0); vka_qhold_add(1, end - th2);
     pthread_mutex_unlock(&V.qmu);
+    if (pr) memset(&er, 0, sizeof er);
+    else if (adaptive && !shifted) er_present_sample(end, end - th2);
     g_fr[k].held = im;
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");

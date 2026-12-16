@@ -572,7 +572,9 @@ void vka_rp_crash_note(uint64_t rp);   // the crash report's line on a render pa
 int vka_state_op(vka_dstate *d, uint32_t op, const void *a);   // 1 = a state record, taken
 // The render pass the draws of a submission go into: opened at a draw, closed by anything that is not a draw or state (vka_rp_end), and by a new SET_RT
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot);    // the slot's per-draw descriptor sets are free again (its last fence is done)
-void vka_rp_end(void);
+// Attribute the GPU step to the operation that closed the pass.
+void vka_rp_end_at(const char *file, int line);
+#define vka_rp_end() vka_rp_end_at(__FILE_NAME__, __LINE__)
 int vka_rp_split_ok(const p_set_rt *rt, int has_rt);
 void vka_draw_cb_switch(VkCommandBuffer cb);
 void vka_dyn_invalidate(void);                       // the draws' dynamic state is set again in full at the next draw (another pipeline was bound)

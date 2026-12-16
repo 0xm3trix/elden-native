@@ -132,7 +132,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, flush in the top-left corner
         tag = overlayText(Gravity.TOP | Gravity.START, 1f);
-        tag.setText(Prefs.buildTag(this));
+        tag.setText(getString(R.string.settings_banana_native_version, BuildConfig.VERSION_NAME));
         tag.setTypeface(Typeface.DEFAULT_BOLD);
         tag.setVisibility(overlayOn() && Prefs.overlayItem(this, "tag") ? View.VISIBLE : View.GONE);
         root.addView(tag, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
@@ -538,6 +538,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private String settingsEnv(String id, List<String> env) {
         if (EldenResolution.supports(id)) {
+            if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
             for (EldenResolution r : EldenResolution.values()) {
                 int selected = Prefs.resChoice(this, id, r);
                 if (selected != 0) env.add(r.env + "=" + r.choices[selected]);

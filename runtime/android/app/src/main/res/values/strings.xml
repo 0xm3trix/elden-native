@@ -62,6 +62,8 @@
     <string name="common_done">Done</string>
     <string name="common_dynamic_resolution">Dynamic resolution</string>
     <string name="er_output_resolution">Output resolution</string>
+    <string name="er_timing_60">60 FPS timing</string>
+    <string name="er_timing_60_note">Raises the internal 40 FPS target to 60 on next launch. The frame rate cap below still applies. Turn this off if game speed feels wrong.</string>
     <string name="er_scene_resolution">3D render resolution</string>
     <string name="er_dynamic">Dynamic (default)</string>
     <string name="er_default">Default</string>

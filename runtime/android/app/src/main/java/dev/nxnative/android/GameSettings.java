@@ -417,6 +417,11 @@ final class GameSettings {
             picture.add(new Ui.Setting(a, "🔳", Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
 
         // ---- Speed ----
+        if (EldenResolution.supports(id)) {
+            speed.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.er_timing_60), null)
+                    .toggle(a, Prefs.elden60(a, id), (button, on) -> Prefs.elden60(a, id, on))
+                    .note(Tx.s(R.string.er_timing_60_note)).badge(Tx.s(R.string.game_experimental)));
+        }
         if (!Prefs.limited(id) && Prefs.ownRate(a, id)) {   // the host found no limiter it can hold for this game: choices would do nothing (the host's frame limiter holds a limited game)
             Ui.Setting fixed = speed.add(new Ui.Setting(a, "⏱️", Tx.s(R.string.common_frame_rate_cap), null).value(Tx.s(R.string.game_this_game_picks_its_own)));
             fixed.view.setClickable(false);

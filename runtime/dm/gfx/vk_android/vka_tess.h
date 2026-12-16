@@ -6,6 +6,7 @@
 // The value zero preserves NVN1's execution modes from the shader library.
 enum { VKA_TESS_NV2 = 0x40, VKA_TESS_POINT = 0x20, VKA_TESS_CW = 0x08 };
 enum { VKA_TESS_PRIMITIVE = 0x03, VKA_TESS_SPACING = 0x14 };
+enum { VKA_TESS_QUADS = 1 };
 
 // The low byte has the stage's values; the high byte marks the fields it declares.
 static inline uint16_t vka_tess_decl(const uint8_t *ctl) {

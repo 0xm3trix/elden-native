@@ -209,6 +209,7 @@ static struct {
     uint32_t ncolor; VkFormat cf[8]; uint8_t ckind[8]; VkFormat df, sf;
     vka_img *cim[8]; uint32_t clv[8], cl0[8]; int nci;   // the colour attachments (DM_VK_NANSCAN)
     p_set_rt rt; int has_rt;                             // the targets it was opened for: a later SET_RT of the same targets keeps it open
+    uint64_t serial[9];
     uint32_t cnl[8], dnl; VkExtent2D cext[8], dext;      // each attachment's layers and level size (clears in the pass must cover what they would outside it)
     int swrite;                                          // a draw of the pass wrote memory (storage buffers or images, raw global stores, a geometry shader's claim)
     int bar_pending;                                     // a game barrier came inside the pass and was taken there (vka_rp_game_barrier): the draws after it are checked (bar_hazard)
@@ -312,11 +313,17 @@ static int view_same(const view_t *a, const view_t *b) {
     return a->set_levels == b->set_levels && a->set_layers == b->set_layers && a->set_format == b->set_format && (!a->set_levels || (a->base_level == b->base_level && a->nlevels == b->nlevels)) &&
            (!a->set_layers || (a->min_layer == b->min_layer && a->nlayers == b->nlayers)) && (!a->set_format || a->format == b->format);
 }
+// SetRenderTargets records tex_snap copies. Compare the incoming texture to the
+// image bound at pass begin without dereferencing an older command's snapshot.
+static int same_attachment(const tex_t *t, const tex_t *prev, const p_set_rt *b, int i) {
+    if (t == prev) return 1;
+    return t && prev && b == &R.rt && R.on && R.serial[i] && t->serial == R.serial[i];
+}
 static int rt_same(const p_set_rt *a, int ha, const p_set_rt *b, int hb) {
     if (!ha || !hb) return !ha && !hb;
-    if (a->n != b->n || a->depth != b->depth || !!a->has_dview != !!b->has_dview || (a->has_dview && !view_same(&a->dview, &b->dview))) return 0;
+    if (a->n != b->n || !same_attachment(a->depth, b->depth, b, 8) || !!a->has_dview != !!b->has_dview || (a->has_dview && !view_same(&a->dview, &b->dview))) return 0;
     for (int i = 0; i < a->n && i < 8; i++) {
-        if (a->color[i] != b->color[i] || !!a->has_cview[i] != !!b->has_cview[i]) return 0;
+        if (!same_attachment(a->color[i], b->color[i], b, i) || !!a->has_cview[i] != !!b->has_cview[i]) return 0;
         if (a->color[i] && a->has_cview[i] && !view_same(&a->cview[i], &b->cview[i])) return 0;
     }
     return 1;
@@ -472,14 +479,14 @@ void vka_rp_note_ts(void) { if (R.on && R.df) g_zs.nts++; if (g_zlog_pass && zlo
 // Game barriers (OP_BARRIER) that came with a pass open: taken inside it (DM_VK_BAR_KEEP), ended it at once, ended it later at a draw that needed it (bar_hazard)
 static uint64_t g_bar_in, g_bar_kept, g_bar_late;
 int vka_rp_on(void) { return R.on; }
-void vka_rp_end(void) {
+void vka_rp_end_at(const char *file, int line) {
     if (PC.n) pc_flush();
     if (!R.on) return;
     if (g_zlog_pass && zlog_room()) VLOG("zlog pass %llu end", (unsigned long long)vka_n_rp);
     g_zlog_pass = 0;
     vka_oq_pass_end();   // an occlusion query active in the pass ends inside it
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
-    vka_barrier(g_cb);   // the pass's writes before whatever reads them next (copies, the present, the next pass's samples)
+    vka_barrier_at(g_cb, file, line);   // the pass's writes before whatever reads them next (copies, the present, the next pass's samples)
     vka_xp_ts(g_cb, 1);
     bcrt_flush();        // block-compressed targets drawn through shadows: their blocks back (bcrt_attach)
     ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
@@ -577,9 +584,28 @@ static void pass_redrawn(vka_img *const *im, int n) {
     for (int i = 0; i < n && ok; i++) ok = im[i] && im[i]->wr_prev && f - im[i]->wr_prev <= 2;
     vka_pso_redrawn = ok;
 }
+// Limgrave geometry binds six colours in eight slots. Start with three when
+// writes to the rest are masked. Never drop attachments from an open pass.
+static int er_trim_colors(const p_set_rt *rt, const vka_dstate *d) {
+    if (rt->n != 8 || !rt->depth || rt->color[6] || rt->color[7] || PC.n ||
+        (d->chmask.mask & 0xfff000u) || V.driver_id != VK_DRIVER_ID_MESA_TURNIP ||
+        strcmp(DM_GAME_ID, "0400F5802371E000") || !VKA_ENV("DM_ER_TRIM", 1)) return 0;
+    // An omitted target must not have constrained the render area or layer count.
+    for (int i = 0; i < 6; i++) {
+        const tex_t *t = rt->color[i];
+        if (!t || t->d.target != NVN_TEXTURE_TARGET_2D || t->d.width != rt->depth->d.width ||
+            t->d.height != rt->depth->d.height || (rt->has_cview[i] && rt->cview[i].set_levels && rt->cview[i].base_level)) return 0;
+    }
+    return 1;
+}
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged
 static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d) {
-    if (R.on) { if (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // a new SET_RT of other targets ends the pass at its first draw (exec does not)   // a new SET_RT of other targets ends the pass at its first draw (exec does not)
+    // Reopen with the full attachment set before any newly enabled write.
+    if (R.on && R.has_rt && R.rt.n == 8 && R.ncolor == 3 && (d->chmask.mask & 0xfff000u)) vka_rp_end();
+    if (R.on) {
+        if (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1;
+        vka_rp_end();
+    }
     if (vka_ind_split()) { void vka_part_split(void); vka_part_split(); }   // DM_VK_IND_PEEK=4: the work before this pass in a part of its own (ind_peek)
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
     VkRenderingAttachmentInfo ca[8], da = {0}, sa; uint32_t w = UINT32_MAX, h = UINT32_MAX, layers = UINT32_MAX, samples = 0;
@@ -588,6 +614,8 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     memset(&R, 0, sizeof R);
     if (has_rt) R.rt = *rt; R.has_rt = has_rt;
     int n = has_rt ? (rt->n < 8 ? rt->n : 8) : 0;
+    int trim = has_rt && er_trim_colors(rt, d);
+    if (trim) n = 3;
     for (int i = 0; i < n; i++) {
         ca[i] = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
         R.cf[i] = VK_FORMAT_UNDEFINED;
@@ -682,6 +710,12 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     vka_tex_feedback(fb_im, fb_lv, nfb);
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = R.area, .layerCount = layers, .colorAttachmentCount = (uint32_t)n, .pColorAttachments = ca,
                           .pDepthAttachment = dp, .pStencilAttachment = sp};
+    if (V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
+        !R.nbc && VKA_ENV("DM_ER_RT_SERIAL", 1)) {
+        for (int i = 0; i < 9; ++i) if (s_im[i]) R.serial[i] = s_im[i]->serial;
+        // rt_same still checks the entire guest binding, including masked slots.
+        if (trim) for (int i = 3; i < 6; i++) R.serial[i] = rt->color[i]->serial;
+    }
     if (vka_gp_active) {   // DM_VK_GPUPROF: what the pass is, for the step it ends
         char b[96]; size_t bn = (size_t)snprintf(b, sizeof b, "%ux%ux%u", w, h, layers);
         for (int i = 0; i < n && bn < sizeof b; i++) if (ca[i].imageView) bn += (size_t)snprintf(b + bn, sizeof b - bn, " c%d:%d%s", i, R.cf[i], ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "C" : "");
@@ -2605,6 +2639,13 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         k.tess_mode = (uint8_t)vka_tess_mode(vka_tess_decl(nvn_prog_ctl(d->bst[4], 4)),
                                            vka_tess_decl(nvn_prog_ctl(d->bst[3], 3)));
     }
+    // Guidance of Grace: the hull writes four outer and two inner levels.
+    // The cached triangle domain covers only half of each two-point ribbon
+    // segment. Keep equal spacing and clockwise order, and respect explicit modes.
+    if (k.patch_cp == 2 && !k.tess_mode && sh[3] && sh[4] &&
+        sh[3]->key == UINT64_C(0x27118db06d5185c0) && sh[4]->key == UINT64_C(0xa64f3eff8e916f39) &&
+        !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_GRACE_QUADS", 1))
+        k.tess_mode = VKA_TESS_NV2 | VKA_TESS_QUADS | VKA_TESS_CW;
     if (k.patch_cp) {
         static uint64_t seen[64]; static int used;
         int i = 0; while (i < used && seen[i] != sh[3]->key) ++i;
