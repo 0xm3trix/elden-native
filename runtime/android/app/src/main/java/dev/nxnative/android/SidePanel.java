@@ -60,15 +60,15 @@ final class SidePanel extends FrameLayout {
     // Holds the focus while the menu has it (focusable in touch mode, no size): in touch mode the window's first D-pad press would otherwise go to leaving touch
     // mode and focusing some view (ViewRootImpl.leaveTouchMode), never reaching padKey; with a plain view focused Android lets it through
     private final View menuSink;
-    // The icon of each section's row in the menu
-    private static final int[] TAB_ICONS = {R.drawable.ic_speed, R.drawable.ic_display, R.drawable.ic_gamepad, R.drawable.ic_tune};
+    // The icon of each section's row in the menu (TAB_CHEATS uses ic_build)
+    private static final int[] TAB_ICONS = {R.drawable.ic_speed, R.drawable.ic_display, R.drawable.ic_gamepad, R.drawable.ic_tune, R.drawable.ic_build};
     private static final int MENU_TEXT = 0xFFE6E1E5, MENU_TEXT2 = 0xFFCAC4D0;   // Material 3's dark on-surface and on-surface-variant, as Eden's drawer
     private static final int MENU_ACTIVE = 0x3DFFD54F;   // the section that shows: a faint banana pill (a controller's selection is the full one)
     private final Runnable tick = this::refresh;
 
     // The sections: each a builder of its own (build); Performance's rows refresh twice a second while it shows
     static final String[] TAB_NAMES = {"Performance", "Display", "Controls", "General"};
-    private static final int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;
+    private static final int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3, TAB_CHEATS = 4;
     private int tab = TAB_PERF;
     private static final int FOCUS = 0xFFFFD54F;   // a controller's selection in the menu and the focus frame: a banana yellow, dark text on it
     private static final int FRAME_RADIUS_DP = 14;   // the focus frame's corners, and the press highlight's of a row (rowRipple): one shape
@@ -308,10 +308,21 @@ final class SidePanel extends FrameLayout {
             if (ga.paused()) menuRow(R.drawable.ic_play, Tx.s(R.string.game_resume_the_game), -1, () -> { close(); ga.unpause(); });
             else menuRow(R.drawable.ic_pause, Tx.s(R.string.game_pause_the_game), -1, () -> { close(); ga.pause(); });
         }
-        String[] names = Tx.arr(R.array.arr_panel_tabs);
-        for (int i = 0; i < TAB_NAMES.length; i++) { int k = i; menuRow(TAB_ICONS[i], names[i], k, () -> showPage(k)); }
+        for (int k : visibleTabs()) menuRow(TAB_ICONS[k], tabLabel(k), k, () -> showPage(k));
         menuRow(R.drawable.ic_exit, Tx.s(R.string.game_stop_the_game), -1, this::stopDialog);
         paintMenu();
+    }
+
+    private boolean hasCheatsTab() {
+        return act instanceof GameActivity && (!((GameActivity) act).cheats().isEmpty() || Prefs.cheatsGame(game()));
+    }
+    private int[] visibleTabs() {
+        return hasCheatsTab()
+                ? new int[]{TAB_PERF, TAB_DISPLAY, TAB_CONTROLS, TAB_CHEATS, TAB_GENERAL}
+                : new int[]{TAB_PERF, TAB_DISPLAY, TAB_CONTROLS, TAB_GENERAL};
+    }
+    private String tabLabel(int k) {
+        return k == TAB_CHEATS ? Tx.s(R.string.cheats_title) : Tx.arr(R.array.arr_panel_tabs)[k];
     }
 
     /** One menu row: its icon and name on one line, a pill behind it (paintMenu), a ripple on a tap. Not focusable: menuStep moves. section: the section it shows, or -1 */
@@ -426,7 +437,13 @@ final class SidePanel extends FrameLayout {
             if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) adjustEnd(false);
         }
         if (k == back) showMenu();
-        else if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) { if (lost) ensureFocus(); showTab(PadPanel.tab(tab, k == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1, TAB_NAMES.length)); }
+        else if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (lost) ensureFocus();
+            int[] vt = visibleTabs();
+            int idx = 0;
+            for (int i = 0; i < vt.length; i++) if (vt[i] == tab) { idx = i; break; }
+            showTab(vt[PadPanel.tab(idx, k == KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1, vt.length)]);
+        }
         else if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) { if (lost) ensureFocus(); else activate(); }   // the first press only shows where the focus is
         return true;
     }
@@ -653,7 +670,7 @@ final class SidePanel extends FrameLayout {
     /** The section's rows (TAB_NAMES); Performance's here: the frame rate cap, the Upscaler (with a render_cfg game's Upscaling quality and Graphics quality), the dynamic resolution and frame generation */
     private void build() {
         if (stacked()) {   // the menu does not show beside it: the section's name at its top says where Back goes from
-            TextView t = head(Tx.arr(R.array.arr_panel_tabs)[tab]);
+            TextView t = head(tabLabel(tab));
             t.setTextSize(20);
             t.setPadding(0, 0, 0, 0);
         }
@@ -661,6 +678,7 @@ final class SidePanel extends FrameLayout {
         caps = null;
         if (tab == TAB_DISPLAY) { display(); return; }
         if (tab == TAB_CONTROLS) { controls(); return; }
+        if (tab == TAB_CHEATS) { cheatsPage(); return; }
         if (tab == TAB_GENERAL) { general(); return; }
 
         head(Tx.s(R.string.common_frame_rate_cap));   // the game's own frame rate; frame generation (below, its own heading) adds frames on top
@@ -713,6 +731,22 @@ final class SidePanel extends FrameLayout {
             box.addView(hold);
         }
         fpsNow = note("");
+        android.widget.CheckBox eco = new android.widget.CheckBox(act);
+        eco.setText("Eco Power Mode (~5W)");
+        eco.setChecked(Prefs.ecoMode(act, game()));
+        eco.setOnCheckedChangeListener((b, on) -> {
+            Prefs.ecoMode(act, game(), on);
+            pushLiveEnv("DM_VK_ECO_MODE", on ? "1" : "0");
+            if (act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh(on);
+            if (on && Prefs.limited(game()) && caps != null) {
+                int cur = Prefs.paceCap(act, game());
+                if (cur == 0 || cur > 30) {
+                    for (int i = 0; i < Prefs.PACE_CAPS.length; i++) if (Prefs.PACE_CAPS[i] == 30) { caps.check(3000 + i); break; }
+                }
+            }
+        });
+        box.addView(eco);
+        note("Unlocks GPU clock floor, parks Prime CPU cores & caps at 30 fps for ~5W battery play (best with Eco 540p preset).");
         boolean simple = Prefs.simpleRes(act, game());   // a game with Resolution presets, tester rows off: no Upscaler or Dynamic resolution here (Settings › Help › Tester settings)
         if (!simple && (Prefs.dlssGame(game()) || GameUpscaler.shown(act, game()))) {   // right under the frame rate cap: the Upscaler (the game's own upscaler and the window's scaling to the screen), for games whose network it replaces; for a game on the DLSS stand-in (no network to replace), the stand-in's modes with Motion clarity / sharpness
             GameUpscaler.rows(act, game(), box);
@@ -787,9 +821,15 @@ final class SidePanel extends FrameLayout {
         } catch (java.io.IOException e) { Native.note("[RED] game option " + env + ": the setting could not be sent to the game (" + e.getMessage() + "); it applies at the next start"); }
     }
 
-    /** Display: Resolution (a render_cfg game: Resolution alone), the picture (Fit / Stretch, size, position) and the overlay's items */
+    /** Display: Resolution (a render_cfg game: Resolution alone), Screen sharpening, the picture (Fit / Stretch, size, position) and the overlay's items */
     private void display() {
         resolutionRow();
+
+        TextView sharpHead = head("Screen sharpening");
+        box.addView(StepSlider.view(act, "Screen sharpening", Prefs.PRESENT_SHARP_NAMES, Prefs.presentSharp(act, game()), "Off", "Sharpest", sharpHead::setText,
+                i -> { Prefs.presentSharp(act, game(), i); pushLiveEnv("DM_VK_PRESENT_SHARP", String.valueOf(Prefs.PRESENT_SHARP_PCT[i])); }));
+        note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame)
+                : Tx.s(R.string.game_applies_at_the_next_start));
 
         picture();
 
@@ -829,14 +869,18 @@ final class SidePanel extends FrameLayout {
         head(act.getString(R.string.cheats_title));
         note(act.getString(R.string.cheats_caution));
         java.util.Set<String> on = Prefs.cheatsOn(act, game());
+        // Collapse "X - on" / "X - off" pairs: hle_cheats.c automatically runs the "- off" restore pass when "- on" is switched off.
+        java.util.Set<String> pairedOn = new java.util.HashSet<>();
+        for (Cheats.Entry e : list) if (e.name.endsWith(" - on")) pairedOn.add(e.name.substring(0, e.name.length() - 5));
         String sec = null;
         for (Cheats.Entry e : list) {
+            if (e.name.endsWith(" - off") && pairedOn.contains(e.name.substring(0, e.name.length() - 6))) continue;
             if (!e.section.equals(sec)) {
                 sec = e.section;
                 if (!sec.isEmpty()) { TextView s = note(sec); s.setTypeface(Typeface.DEFAULT_BOLD); }
             }
             android.widget.CheckBox b = new android.widget.CheckBox(act);
-            b.setText(e.name);
+            b.setText(e.name.endsWith(" - on") ? e.name.substring(0, e.name.length() - 5) : e.name);
             b.setChecked(on.contains(e.key));
             b.setOnCheckedChangeListener((v, x) -> {
                 Prefs.cheatOn(act, game(), e.key, x);
@@ -863,11 +907,22 @@ final class SidePanel extends FrameLayout {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show()));
     }
 
-    /** General: the panel's own look, cheats, shaders, Hide everything and Pause when the game comes back */
+    /** Dedicated top-level Cheats tab: live toggle checkboxes when enabled in Game Settings, or a hint if disabled */
+    private void cheatsPage() {
+        if (!(act instanceof GameActivity)) return;
+        java.util.List<Cheats.Entry> list = ((GameActivity) act).cheats();
+        if (list.isEmpty()) {
+            head(act.getString(R.string.cheats_title));
+            note("Cheats are turned off for this session. Enable Cheats in the launcher's Game Settings and restart the game to toggle cheats live here.");
+            return;
+        }
+        cheatRows();
+    }
+
+    /** General: the panel's own look, shaders, Hide everything and Pause when the game comes back */
     private void general() {
         note(Tx.s(R.string.game_the_game_runs_on_behind));
         panelRows();
-        cheatRows();
         shaderRows();
 
         // One tap for a clean picture: host-drawn stats and tag, the log, the touch controls and the panel strip together, saved as one flag.
@@ -902,7 +957,8 @@ final class SidePanel extends FrameLayout {
         if (p != null && p.renderCfg()) { renderResolution(p); return; }
         if (p == null || !p.hasResolution()) return;
         head(Tx.s(R.string.render_res_title));
-        boolean now = p.resolutionLive() && act instanceof GameActivity;
+        boolean erBootRes = "0400F5802371E000".equals(game());   // Elden Ring's DLSS size is patched in main's .text at load (loader.c er_handheld_res_apply); live resize desyncs compositor & DLSS rects
+        boolean now = !erBootRes && p.resolutionLive() && act instanceof GameActivity;
         java.util.List<ResPresets.Preset> ps = ResPresets.presets(p);
         if (!ps.isEmpty()) {
             String rc = Prefs.resolutionChoice(act, game());
@@ -915,10 +971,23 @@ final class SidePanel extends FrameLayout {
                 if (!simple) labels[ps.size()] = Tx.s(R.string.game_advanced_for_testers_nwindow_and);
                 ResPresets.Preset cur0 = ResPresets.of(ps, Prefs.resolutionChoice(act, game()));
                 new AlertDialog.Builder(act).setTitle(Tx.s(R.string.common_resolution)).setSingleChoiceItems(labels, cur0 != null ? ps.indexOf(cur0) : simple ? -1 : ps.size(), (d, w) -> {
-                    Prefs.resPreset(act, game(), w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED);   // the game's own setting: the next start takes it too
+                    String chosen = w < ps.size() ? ps.get(w).id : ResPresets.ADVANCED;
+                    Prefs.resPreset(act, game(), chosen);   // the game's own setting: the next start takes it too
+                    if ("eco".equals(chosen)) {
+                        Prefs.ecoMode(act, game(), true);
+                        pushLiveEnv("DM_VK_ECO_MODE", "1");
+                        if (act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh(true);
+                        if (Prefs.limited(game())) { Prefs.fpsCap(act, game(), 30); Native.fpsLimitSet(30); }
+                    } else if ("performance".equals(chosen) && Prefs.ecoMode(act, game())) {
+                        Prefs.ecoMode(act, game(), false);
+                        pushLiveEnv("DM_VK_ECO_MODE", "0");
+                        if (act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh(false);
+                    }
                     if (now) {
                         int[] m = p.resolutionLive(Prefs.startWindow(act, game()));
                         if (m != null && !Native.graphicsSet(m)) Native.note("Resolution: this host cannot change the window live; it applies at the next start");
+                    } else if (erBootRes) {
+                        android.widget.Toast.makeText(act, "Resolution saved — restart the game to apply.", android.widget.Toast.LENGTH_SHORT).show();
                     }
                     d.dismiss();
                     restyle(ID_RES_PRESET);

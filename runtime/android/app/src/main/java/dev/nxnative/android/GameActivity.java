@@ -198,6 +198,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
         setContentView(root);
         clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
+        applyDisplayRefresh(Prefs.ecoMode(this, id));
         immersive();
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -291,13 +292,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Thread placement (Native.pinThreads): every 5 s, for threads the game and the replay start later; stops when the phone reports no clocks */
     private final Runnable pinRun = this::pinTick;
     private void pinTick() {
+        if (Prefs.ecoMode(this, titleId())) return;
         if (Native.pinThreads() < 0) return;
         ui.postDelayed(pinRun, 5000);
     }
     /** At the start and when a recreated screen attaches to the running game (attach: the old screen's loops were stopped); one loop, never two */
     private void pinStart() {
         ui.removeCallbacks(pinRun);
-        if (Prefs.pinThreads(this, titleId())) ui.postDelayed(pinRun, 2000);
+        if (Prefs.pinThreads(this, titleId()) && !Prefs.ecoMode(this, titleId())) ui.postDelayed(pinRun, 2000);
     }
 
     /**
@@ -552,6 +554,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prof != null) env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
+        int pSharp = Prefs.presentSharpPct(this, id);
+        if (pSharp > 0) env.add("DM_VK_PRESENT_SHARP=" + pSharp);   // standalone post-present RCAS sharpening (live in-game)
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         if (Prefs.paced(id)) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
@@ -572,6 +576,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (Prefs.instancedDraws(this, id)) env.add("DM_VK_INSTANCE=1");   // Game settings › Instanced draws
         if (Prefs.classicPasses(this, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
         if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor)
+        if (Prefs.ecoMode(this, id)) env.add("DM_VK_ECO_MODE=1");   // Game settings › Eco Power Mode (~5W, live in-game)
+        else if (Prefs.ownEcoMode(this, id)) env.add("DM_VK_ECO_MODE=0");
         if (!Prefs.layerBuild(this, id)) env.add("DM_VK_LAYER=0");   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(this, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Speedhack: Turn off hidden layers
         if (Prefs.fp16(this, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math
@@ -767,7 +773,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
-        File folder = CheatsUi.folder(this, id), shipped = Cheats.packFile(packDir, build);
+        File folder = CheatsUi.folder(this, id), shipped = CheatsUi.extractBundled(this, id, packDir, build);
+        if (shipped == null) shipped = Cheats.packFile(packDir, build);
         try {
             List<Cheats.Entry> l = Cheats.install(shipped, folder, build, Prefs.cheatsOn(this, id));
             if (l == null) { unknownNotes.add("[nxlaunch] Cheats: no cheat file for build " + build + (shipped == null ? " in the pack (Prepare again brings the game's own) and none imported" : "")); return; }
@@ -1389,6 +1396,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (d != null && d.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) return false;
         android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds();
         return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Prefs.rotationAuto(this, titleId()));
+    }
+
+    /** Request 60 Hz panel mode when Eco Mode is active (saves OLED + SurfaceFlinger power vs 120 Hz), or system default (120 Hz) when off */
+    void applyDisplayRefresh(boolean eco) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        float want = eco ? 60f : 0f;
+        int modeId = 0;
+        if (eco) {
+            Display d = getDisplay();
+            if (d != null) {
+                for (Display.Mode m : d.getSupportedModes()) {
+                    if (m.getRefreshRate() >= 58f && m.getRefreshRate() <= 62f) { modeId = m.getModeId(); break; }
+                }
+            }
+        }
+        if (lp.preferredRefreshRate != want || lp.preferredDisplayModeId != modeId) {
+            lp.preferredRefreshRate = want;
+            lp.preferredDisplayModeId = modeId;
+            getWindow().setAttributes(lp);
+        }
     }
 
     /** Full screen: the status and navigation bars (and the swipe handle) are hidden, a swipe from the edge shows them for a moment; the picture also runs under a display cutout */

@@ -1006,6 +1006,175 @@ static void note_settle(cheat_t *c) {
 // Execute, which only runs when the program has words). The lock is never waited for: a pass that arrives while a menu
 // operation or another pass runs is simply skipped (the next frame / tick applies again). The master switch stops
 // everything; safe mode holds the masters back too; a "set" cheat turns itself off after its pass
+static _Atomic unsigned g_er_grant_pending;   // bit 0 = Give All Weapons, bit 1 = Give All Armor (Elden Ring 1.0.1 host-assisted grant)
+static _Atomic unsigned g_er_grant_armed;     // tracks ON state so each OFF->ON transition triggers one safe grant pass
+
+static void er_grant_note_state(const cheat_t *c) {
+    unsigned bit = 0;
+    if (!strcasecmp(c->name, "Give All Weapons")) bit = 1u;
+    else if (!strcasecmp(c->name, "Give All Armor")) bit = 2u;
+    else return;
+    if (c->on) {
+        if (!(atomic_fetch_or(&g_er_grant_armed, bit) & bit)) atomic_fetch_or(&g_er_grant_pending, bit);
+    } else {
+        atomic_fetch_and(&g_er_grant_armed, ~bit);
+    }
+}
+
+static void er_inv_collect(uint64_t inv_addr, uint32_t *owned, size_t *nowned, size_t cap, int is_armor) {
+    uint64_t v = 0, key_list = 0, norm_list = 0;
+    if (!inv_addr || mem_read(inv_addr + 0x1c, 4, &v)) return;
+    uint32_t key_cap = (uint32_t)v;
+    if (mem_read(inv_addr + 0x40, 8, &key_list) || mem_read(inv_addr + 0x50, 8, &norm_list)) return;
+    if (mem_read(inv_addr + 0x80, 4, &v)) return;
+    uint32_t max_idx = (uint32_t)v;
+    if (max_idx > 4096) max_idx = 4096;
+    for (uint32_t i = 0; i <= max_idx && *nowned < cap; i++) {
+        uint64_t base = i < key_cap ? norm_list : key_list;
+        uint32_t idx  = i < key_cap ? i : (i - key_cap);
+        if (!base) continue;
+        uint64_t entry = base + (uint64_t)idx * 0x18ull;
+        uint64_t handle = 0, item_id = 0;
+        if (mem_read(entry, 4, &handle) || !handle) continue;
+        if (mem_read(entry + 4, 4, &item_id)) continue;
+        uint32_t cat = (uint32_t)item_id >> 28, raw = (uint32_t)item_id & 0x0FFFFFFFu;
+        if (!is_armor && cat == 0u) owned[(*nowned)++] = raw - (raw % 10000u);
+        else if (is_armor && cat == 1u) owned[(*nowned)++] = raw;
+    }
+}
+
+static int er_owned_has(const uint32_t *owned, size_t n, uint32_t raw_id) {
+    for (size_t i = 0; i < n; i++) if (owned[i] == raw_id) return 1;
+    return 0;
+}
+
+static int er_param_table(uint64_t repo, uint64_t cnt_off, uint64_t cap_off, uint64_t *param_data_out, uint64_t *id_tbl_out, uint32_t *row_cnt_out) {
+    uint64_t v = 0, rescap = 0, hdr = 0, pdata = 0;
+    if (mem_read(repo + cnt_off, 4, &v) || !v) return 0;
+    if (mem_read(repo + cap_off, 8, &rescap) || !rescap) return 0;
+    if (mem_read(rescap + 0x70, 8, &hdr) || !hdr) return 0;
+    if (mem_read(hdr + 0x78, 8, &pdata) || !pdata) return 0;
+    uint64_t id_off_u = 0, rcnt_u = 0;
+    if (mem_read(pdata - 0x10, 4, &id_off_u) || mem_read(pdata - 0x0c, 4, &rcnt_u)) return 0;
+    int32_t id_off = (int32_t)(uint32_t)id_off_u;
+    uint32_t rcnt = (uint32_t)rcnt_u;
+    if (rcnt == 0 || rcnt > 200000) return 0;
+    int64_t aligned = ((int64_t)id_off + 15) & ~15ll;
+    *param_data_out = pdata;
+    *id_tbl_out = (uint64_t)((int64_t)pdata + aligned);
+    *row_cnt_out = rcnt;
+    return 1;
+}
+
+static uint64_t er_param_row_ptr(uint64_t pdata, int32_t row_idx) {
+    if (row_idx < 0) return 0;
+    uint64_t fl = 0, fl2 = 0, off = 0;
+    if (mem_read(pdata + 0x2d, 1, &fl)) return 0;
+    uint8_t fmt = (uint8_t)(fl & 0x7f);
+    if (fmt == 2) {
+        if (mem_read(pdata + 0x34 + (uint64_t)row_idx * 12ull, 4, &off)) return 0;
+    } else if (fmt >= 3 && fmt <= 5) {
+        if ((fl & 0x80) && !mem_read(pdata + 0x2e, 1, &fl2) && (fl2 & 2)) {
+            if (mem_read(pdata + 0x48 + (uint64_t)row_idx * 24ull, 8, &off)) return 0;
+        } else {
+            if (mem_read(pdata + 0x44 + (uint64_t)row_idx * 12ull, 4, &off)) return 0;
+        }
+    } else return 0;
+    return off ? pdata + off : 0;
+}
+
+// Runs on the guest main thread from hle_hid.c fill() whenever Give All Weapons / Give All Armor is toggled ON.
+// Calls Elden Ring's own MapItemMan::GrantItems (main+0x01060d40) silently (w3=0) in batches of 10, skipping any item
+// already owned in inventory or Sort Chest so repeated toggles never duplicate or overflow inventory.
+void dm_er_item_grant_tick(void) {
+    if (!atomic_load_explicit(&g_er_grant_pending, memory_order_relaxed)) return;
+    if (!g_main_mod || !g_main_mod->base || strcmp(g_main_mod->build_id, "ae47a0f46afa8322153bc8541855a908")) {
+        atomic_store(&g_er_grant_pending, 0);
+        return;
+    }
+    static pthread_mutex_t g_grant_mu = PTHREAD_MUTEX_INITIALIZER;
+    if (pthread_mutex_trylock(&g_grant_mu)) return;
+    uint64_t base = (uint64_t)(uintptr_t)g_main_mod->base;
+    uint64_t wcm = 0, player = 0, gdm = 0, pgd = 0, mim = 0, repo = 0;
+    if (mem_read(base + 0x4623660ull, 8, &wcm) || !wcm ||
+        mem_read(wcm + 0x1eb90ull, 8, &player) || !player ||
+        mem_read(base + 0x4617de8ull, 8, &gdm) || !gdm ||
+        mem_read(gdm + 0x08ull, 8, &pgd) || !pgd ||
+        mem_read(base + 0x4625180ull, 8, &mim) || !mim ||
+        mem_read(base + 0x463dc38ull, 8, &repo) || !repo) {
+        pthread_mutex_unlock(&g_grant_mu);   // still on title/loading screen: keep pending until in-world
+        return;
+    }
+    unsigned want = atomic_exchange(&g_er_grant_pending, 0);
+    typedef struct { uint32_t item_id, qty, unk; int32_t gem_id; } er_item_entry_t;
+    typedef struct { uint32_t count; er_item_entry_t entries[10]; } er_item_buf_t;
+    typedef void (*er_grant_fn_t)(void *map_item_man, const er_item_buf_t *buf, void *info, uint32_t show_popup);
+    er_grant_fn_t grant_fn = (er_grant_fn_t)(uintptr_t)(base + 0x01060d40ull);
+    uint64_t chest = 0;
+    mem_read(pgd + 0x8d8ull, 8, &chest);
+    uint32_t *owned = malloc(8192 * sizeof(uint32_t));
+    if (!owned) { pthread_mutex_unlock(&g_grant_mu); return; }
+
+    for (int pass = 0; pass < 2; pass++) {
+        if (!(want & (1u << pass))) continue;
+        int is_armor = pass;
+        uint64_t pdata = 0, id_tbl = 0; uint32_t rcnt = 0;
+        if (!er_param_table(repo, is_armor ? 0xb8ull : 0x70ull, is_armor ? 0xc0ull : 0x78ull, &pdata, &id_tbl, &rcnt)) {
+            LOG("[RED] er_items: %s param table not ready", is_armor ? "EquipParamProtector" : "EquipParamWeapon");
+            continue;
+        }
+        size_t nowned = 0;
+        er_inv_collect(pgd + 0x408ull, owned, &nowned, 8192, is_armor);
+        if (chest) er_inv_collect(chest, owned, &nowned, 8192, is_armor);
+
+        er_item_buf_t buf; memset(&buf, 0, sizeof buf);
+        int32_t info[8] = { 2, 0, 0, 0, 1, 0, 0, 0 };
+        unsigned granted = 0, skipped_owned = 0;
+        for (uint32_t i = 0; i < rcnt; i++) {
+            uint64_t pair = 0;
+            if (mem_read(id_tbl + (uint64_t)i * 8ull, 8, &pair)) break;
+            uint32_t id = (uint32_t)(pair & 0xFFFFFFFFu);
+            int32_t ridx = (int32_t)(pair >> 32);
+            if (!is_armor) {
+                if (id < 1000000u || id >= 90000000u || (id % 10000u) != 0u) continue;
+            } else {
+                if (id < 10000u || id >= 90000000u) continue;
+            }
+            uint64_t row = er_param_row_ptr(pdata, ridx);
+            if (!row) continue;
+            uint64_t v = 0;
+            if (!is_armor) {
+                if (mem_read(row + 0x08ull, 4, &v)) continue;
+                int32_t sort_id = (int32_t)(uint32_t)v;
+                if (sort_id <= 0 || sort_id >= 9999999) continue;
+                if (mem_read(row + 0xbeull, 2, &v) || !v) continue;                // iconId > 0
+                if (mem_read(row + 0xe6ull, 1, &v) || v == 13 || v == 14) continue; // skip Arrows (13) / Bolts (14)
+                if (mem_read(row + 0x109ull, 1, &v) || !(v & 0x02u)) continue;     // isDeposit == 1 (obtainable player weapon)
+            } else {
+                if (mem_read(row + 0x04ull, 4, &v)) continue;
+                int32_t sort_id = (int32_t)(uint32_t)v;
+                if (sort_id <= 0 || sort_id >= 9999999) continue;
+                if (mem_read(row + 0xd6ull, 1, &v) || v > 3u) continue;            // protectorCategory 0..3 (Head/Chest/Arms/Legs)
+                if (mem_read(row + 0xe3ull, 1, &v) || !(v & 0x01u)) continue;      // isDeposit == 1 (obtainable player armor)
+            }
+            if (er_owned_has(owned, nowned, id)) { skipped_owned++; continue; }
+            if (nowned < 8192) owned[nowned++] = id;
+            er_item_entry_t *e = &buf.entries[buf.count++];
+            e->item_id = (is_armor ? 0x10000000u : 0x00000000u) | id;
+            e->qty = 1u; e->unk = 0u; e->gem_id = -1;
+            granted++;
+            if (buf.count == 10u) {
+                grant_fn((void *)(uintptr_t)mim, &buf, info, 0u);
+                buf.count = 0;
+            }
+        }
+        if (buf.count > 0) grant_fn((void *)(uintptr_t)mim, &buf, info, 0u);
+        LOG("er_items: granted %u %s (%u already owned, %u param rows scanned)", granted, is_armor ? "armor pieces" : "weapons", skipped_owned, rcnt);
+    }
+    free(owned);
+    pthread_mutex_unlock(&g_grant_mu);
+}
+
 static void cheats_pass(void) {
     if (!atomic_load(&g_active) || !atomic_load(&g_master)) return;
     if (pthread_mutex_trylock(&g_lock)) return;
@@ -1015,6 +1184,7 @@ static void cheats_pass(void) {
     memset(g_reg, 0, sizeof g_reg); memset(g_saved, 0, sizeof g_saved);   // the reference's once-per-pass ResetState (the loop tops: per cheat, in vm_run)
     for (int half = 0; half < 2; half++) for (int i = 0; i < g_ncheat; i++) {
         cheat_t *c = &g_cheat[i];
+        if (half == 1) er_grant_note_state(c);
         if (!pass_runs(c, half)) continue;
         c->pass_fail = 0;
         if (c->nd) nd_step(c); else { vm_run(c); ran = 1; }
@@ -1976,6 +2146,7 @@ int dm_cheat_set(const char *key, int on) {
         if (strcasecmp(k, key)) continue;
         if (!toggles(c)) { r = 0; break; }
         if (!c->on != !on) toggle_locked(c);
+        er_grant_note_state(c);
         r = !c->on == !on;
     }
     pthread_mutex_unlock(&g_lock);
