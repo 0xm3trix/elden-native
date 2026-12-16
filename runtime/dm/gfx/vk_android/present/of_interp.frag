@@ -136,26 +136,28 @@ void main() {
         both_bad = 1.0;
     }
 
-    // 4. Still-scene UI / Menu jump guard (works on ALL menus: Equipment, Inventory, Sites of Grace, Merchants, Map!):
-    // Sample 4 wide flow neighbors (+/- 14% of screen). During 3D camera pans or running, wide neighbors move smoothly
-    // together (wide_mag > 0.0045). Inside any menu, the surrounding screen is still (wide_mag ~ 0) while a jumping
-    // cursor box, Site of Grace highlight bar, or changed text row produces an isolated motion spike -> snap cleanly
-    // to unwarped curr(u) with zero morphing or wobble!
-    vec2 fw0 = texture(flow_tex, clamp(u + vec2( 0.14, 0.0), vec2(0.01), vec2(0.99))).xy;
-    vec2 fw1 = texture(flow_tex, clamp(u + vec2(-0.14, 0.0), vec2(0.01), vec2(0.99))).xy;
-    vec2 fw2 = texture(flow_tex, clamp(u + vec2(0.0,  0.14), vec2(0.01), vec2(0.99))).xy;
-    vec2 fw3 = texture(flow_tex, clamp(u + vec2(0.0, -0.14), vec2(0.01), vec2(0.99))).xy;
-    float wide_mag = 0.25 * (length(fw0) + length(fw1) + length(fw2) + length(fw3));
-    float ui_morph = smoothstep(0.0025, 0.0070, length(v)) * (1.0 - smoothstep(0.0015, 0.0045, wide_mag));
+    // 4. 4-Quadrant Still-Scene / Menu Guard (bulletproof across Equipment, Inventory, Sites of Grace, Merchants, Map!):
+    // Measure flow magnitude at 4 screen-wide quadrants (outside corner HUD boxes) and take the 2nd-smallest value.
+    // - In ANY menu (even if the entire left half scrolls or a wide Site of Grace bar jumps!), at least 2 quadrants
+    //   stay stationary (~0) -> q_2nd ~ 0 -> scene_still = 1 -> 100% crisp unwarped curr(u), ZERO menu morphing/ghosting!
+    // - During 3D panning, running, or riding Torrent, >= 3 quadrants move (> 0.0038) -> scene_still = 0 -> full 2x FG!
+    float q0 = length(texture(flow_tex, vec2(0.28, 0.25)).xy);
+    float q1 = length(texture(flow_tex, vec2(0.75, 0.25)).xy);
+    float q2 = length(texture(flow_tex, vec2(0.28, 0.72)).xy);
+    float q3 = length(texture(flow_tex, vec2(0.75, 0.72)).xy);
+    float a0 = min(q0, q1), a1 = max(q0, q1);
+    float b0 = min(q2, q3), b1 = max(q2, q3);
+    float q_2nd = min(max(a0, b0), min(a1, b1));
+    float scene_still = 1.0 - smoothstep(0.0012, 0.0038, q_2nd);
 
-    // 5. Static-foreground, character shear, jump-over, and menu UI-morph fallback to crisp unwarped curr(u)
+    // 5. Static-foreground, character shear, jump-over, and still-scene/menu fallback to crisp unwarped curr(u)
     float st_lo = mix(0.025, 0.040, char_z);
     float st_hi = mix(0.065, 0.115, char_z);
     float is_static = 1.0 - smoothstep(st_lo, st_hi, static_rel);
     float char_shear = char_z * smoothstep(0.007, 0.020, shear);
     float rej_err = smoothstep(0.08, 0.18, err);
 
-    float fallback = max(max(is_static, hud), max(max(both_bad, rej_err), max(max(char_shear, jump_over), ui_morph)));
+    float fallback = max(max(is_static, hud), max(max(both_bad, rej_err), max(max(char_shear, jump_over), scene_still)));
     vec3 col = mix(interp, c_cur_raw, fallback);
 
     if (pc.cfg.z > 0.5) {
