@@ -581,8 +581,11 @@ void vka_warp_eval(float *out_du, float *out_dv, int *out_bypass, double *out_ag
     }
     g_warp_st.last_bypass = bypass;
 
-    // Smooth input-to-present latency (EMA) so per-frame thread timing jitter never wobbles the warp amplitude
-    double age_clamped = age_s < 0.006 ? 0.006 : age_s > 0.040 ? 0.040 : age_s;
+    // Smooth input-to-present latency (EMA) so per-frame thread timing jitter never wobbles the warp amplitude.
+    // Cap effective age at 16 ms across BOTH 30 FPS (1080p) and 40 FPS (720p), with no extra fg=1 boost,
+    // so 1080p / stacked FG+Warp keeps the exact same subtle, stretch-free amplitude as 720p Warp-Only!
+    int fg_on = vka_warp_fg_active();
+    double age_clamped = age_s < 0.006 ? 0.006 : age_s > 0.016 ? 0.016 : age_s;
     if (g_warp_st.ema_dt <= 0.0f) g_warp_st.ema_dt = (float)age_clamped;
     else if (!stale) g_warp_st.ema_dt += ((float)age_clamped - g_warp_st.ema_dt) * 0.10f;
 
@@ -603,7 +606,7 @@ void vka_warp_eval(float *out_du, float *out_dv, int *out_bypass, double *out_ag
             float damp = 1.0f - 0.45f * ss;
             float gain = (float)VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0);
             if (gain < 0.0f) gain = 0.0f; else if (gain > 3.0f) gain = 3.0f;
-            float max_uv = (float)VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.014);
+            float max_uv = (float)VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.0085);
             if (max_uv < 0.002f) max_uv = 0.002f; else if (max_uv > 0.06f) max_uv = 0.06f;
             // Tight latency-shave scaling (~5-14 px at 1080p) with gentler vertical pitch for 3rd-person camera stability
             float raw_du =  dir_x * resp * damp * 0.55f * gain * g_warp_st.ema_dt;
@@ -629,8 +632,8 @@ void vka_warp_eval(float *out_du, float *out_dv, int *out_bypass, double *out_ag
     g_warp_st.stat_px_sum += hypot((double)du * dw, (double)dv * dh);
     g_warp_st.stat_dt_sum += age_s * 1000.0;
     if (g_warp_st.stat_n >= 300) {
-        VLOG("frame_warp (%s): %llu frames (bypassed %llu), avg |shift| %.2f px, avg input age %.1f ms",
-             tag ? tag : "2d", (unsigned long long)g_warp_st.stat_n, (unsigned long long)g_warp_st.stat_bypass,
+        VLOG("frame_warp (%s, fg=%d): %llu frames (bypassed %llu), avg |shift| %.2f px, avg input age %.1f ms",
+             tag ? tag : "2d", fg_on, (unsigned long long)g_warp_st.stat_n, (unsigned long long)g_warp_st.stat_bypass,
              g_warp_st.stat_px_sum / (double)g_warp_st.stat_n, g_warp_st.stat_dt_sum / (double)g_warp_st.stat_n);
         g_warp_st.stat_n = g_warp_st.stat_bypass = 0; g_warp_st.stat_px_sum = g_warp_st.stat_dt_sum = 0.0;
     }
@@ -715,8 +718,8 @@ static int warp_ready(VkFormat fmt) {
     for (int i = 0; i < 2; i++) if (sm[i]) rk.vkDestroyShaderModule(V.dev, sm[i], NULL);
     if (r) { VRED("frame_warp: pipeline for format %d: %d", fmt, r); g_warp.state = -1; return 0; }
     g_warp.pipe = p; g_warp.fmt = fmt; g_warp.state = 1;
-    VLOG("frame_warp: on (UBWC fullscreen fragment pass, format %d, gain %.2f, max_uv %.3f)", fmt,
-         VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0), VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.014));
+    VLOG("frame_warp: on (UBWC fullscreen fragment pass, format %d, gain %.2f, max_uv %.4f)", fmt,
+         VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0), VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.0085));
     return 1;
 }
 static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, int cx, int cy, int cw, int ch, int dx, int dy, int dw, int dh, int sharp_pct) {
@@ -759,8 +762,12 @@ static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
     pc.warp[1] = dv;
     pc.warp[2] = (float)VKA_ENVF("DM_VK_FRAME_WARP_FEATHER", 0.014);
     pc.warp[3] = sharp_pct > 0 ? (float)sharp_pct / 100.0f : 0.0f;
-    pc.tex_inv[0] = 1.0f / tw;
-    pc.tex_inv[1] = 1.0f / th;
+    // Use display-pixel pitch when downscaling (e.g. 1080p -> 540p) and source-texel pitch when upscaling,
+    // matching standalone AMD RCAS (rcas_copy) 1:1 across every resolution!
+    float step_u = (float)cw / (tw * (float)(dw > 0 ? dw : 1));
+    float step_v = (float)ch / (th * (float)(dh > 0 ? dh : 1));
+    pc.tex_inv[0] = step_u > (1.0f / tw) ? step_u : (1.0f / tw);
+    pc.tex_inv[1] = step_v > (1.0f / th) ? step_v : (1.0f / th);
     float dbg_st = bypass ? 3.0f : (fabsf(du) > 1e-4f || fabsf(dv) > 1e-4f ? 2.0f : 1.0f);
     pc.tex_inv[2] = dbg >= 2 ? (dbg_st + 4.0f) : (dbg ? dbg_st : 0.0f);
     pc.tex_inv[3] = VKA_ENV("DM_VK_FRAME_WARP_HUD_MASK", 1) ? 1.0f : 0.0f;
@@ -1102,9 +1109,9 @@ static void frame_rate(double period) {
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    // For rates that divide 120 Hz evenly but not 60 Hz (40 fps = 3 refreshes at 120 Hz), request 120 Hz from SurfaceFlinger so Android 15
-    // keeps the 120 Hz panel active instead of falling back to 60 Hz under thermal load; display timing still paces each frame to 1/fps.
-    float win_fps = (fps > 0 && (60 % fps) != 0 && (120 % fps) == 0) ? 120.0f : (float)fps;
+    // For rates > 60 fps (e.g. 80 fps from 40x2 Frame Gen, 120 fps from 60x2) or non-60Hz divisors of 120 Hz (40 fps),
+    // request 120 Hz from SurfaceFlinger so Android 15 keeps the Odin 3 AMOLED at 120 Hz; display timing paces exact holds.
+    float win_fps = (fps > 60 || (fps > 0 && (60 % fps) != 0 && (120 % fps) == 0)) ? 120.0f : (float)fps;
     int r = set_rate ? set_rate(g_win, win_fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
     if (win_fps != (float)fps) VLOG("window frame rate %d fps (panel hint %.0f Hz)%s", fps, win_fps, r ? " (not taken)" : "");
     else VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
@@ -1284,8 +1291,9 @@ static int present_one(const pq_item *it) {
         // at 30 fps on a ~60.56 Hz panel, hle_fpslock.c already paces at 33.33 ms and a 33.33 ms display-timing hold
         // drifts against 2x16.51 ms = 33.02 ms, causing periodic ~49.5 ms 3-vsync hitches.
         if (lim > 0 && (60 % lim) != 0 && 1.0 / (double)lim > eff_period) eff_period = 1.0 / (double)lim;
-        // Always pass the active frame cap to ANativeWindow_setFrameRate so 30 fps lets a 120 Hz OLED drop to 60 Hz.
-        if (lim > 0 && 1.0 / (double)lim > hint_period) hint_period = 1.0 / (double)lim;
+        // Always pass the active frame cap to ANativeWindow_setFrameRate so 30 fps lets a 120 Hz OLED drop to 60 Hz,
+        // EXCEPT when Frame Generation is active (where it->period is already the faster 2x output period, e.g. 80/120 fps).
+        if (!g_fg_on && lim > 0 && 1.0 / (double)lim > hint_period) hint_period = 1.0 / (double)lim;
     }
     frame_rate(hint_period); refresh_poll();
     // The frame done on the GPU before the queue lock is taken: a submission that waits for a timeline value still pending can block inside vkQueueSubmit until it is
@@ -1341,6 +1349,9 @@ static int present_one(const pq_item *it) {
         if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
             uint64_t now = now_ns(); want = g_last_desired ? g_last_desired + period : now;
             if (want < now) want = now;
+            // Low-latency queue cap for Frame Gen: never let display-timing drift more than 1 hold ahead of `now`,
+            // keeping SurfaceFlinger's FIFO queue shallow (~1 frame) instead of stacking 3-4 frames (+50 ms) of lag.
+            if (g_fg_on && want > now + period) want = now + period;
             g_last_desired = want; want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
         VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
@@ -1371,13 +1382,47 @@ static void *present_main(void *arg) {
         pq_item it = g_pq[g_pq_read % PQ]; g_pq_read++;
         pthread_mutex_unlock(&g_pmu);
         vka_img *gen[VKA_FG_MAX]; double hold = 0, out_period = 0;   // frame generation: the images shown before this frame, each for hold seconds
-        int ng = g_surf ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period) : 0;
+        int ng = 0;
+        if (g_surf) {
+            if (VKA_ENV("DM_VK_FRAME_GEN", 0)) {
+                ng = vka_of_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period);
+            } else {
+                vka_of_frame(0, NULL, 0, 0, 0, gen, &hold, &out_period);
+                ng = vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period);
+            }
+        }
         double game_period = it.period;
         g_fg_on = out_period > 0;
         atomic_store_explicit(&g_fg_on_a, g_fg_on, memory_order_relaxed);
         if (out_period > 0) it.period = out_period;
         for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }
         it.hold = ng ? hold : game_period;
+        // Just-In-Time (JIT) Present Pacer for Frame Gen: wait OUTSIDE V.qmu until ~3.5 ms before the real frame's
+        // target VSync so (1) vkQueuePresentKHR stops blocking 13-16 ms inside V.qmu, (2) SurfaceFlinger's FIFO queue
+        // stays shallow (-15 ms display lag), and (3) Late Frame Warp samples the Odin 3 right stick right before scanout.
+        if (ng > 0 && hold > 0.004 && V.display_timing && g_last_desired && VKA_ENV("DM_VK_FG_JIT_PACE", 1)) {
+            uint64_t h_ns = (uint64_t)(hold * 1e9);
+            if (g_refresh_ns && h_ns < g_refresh_ns) h_ns = g_refresh_ns;
+            uint64_t target_ns = g_last_desired + h_ns;
+            uint64_t lead_ns = 2200000ull; // 2.2 ms headroom for warp pass + submit + SurfaceFlinger latch
+            uint64_t wake_ns = target_ns > lead_ns ? (target_ns - lead_ns) : 0;
+            uint64_t cap_ns = now_ns() + (h_ns < 20000000ull ? h_ns : 20000000ull);
+            if (wake_ns > cap_ns) wake_ns = cap_ns;
+            for (;;) {
+                uint64_t cur = now_ns();
+                if (cur >= wake_ns) break;
+                pthread_mutex_lock(&g_pmu);
+                // Only abort JIT wait if 2+ frames are backed up (at 1080p GPU-bound 30 fps, frame N+1 is normally
+                // already queued on CPU while the GPU is finishing frame N — aborting on >=1 caused 13.5 ms V.qmu stalls!)
+                int abort_wait = ((g_pq_fill - g_pq_read) >= 2) || (g_win_ack != g_win_gen);
+                pthread_mutex_unlock(&g_pmu);
+                if (abort_wait) break;
+                uint64_t rem = wake_ns - cur;
+                uint64_t slp = rem > 2000000ull ? 2000000ull : rem;
+                struct timespec ts = {0, (long)slp};
+                nanosleep(&ts, NULL);
+            }
+        }
         int shown = present_one(&it);
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);

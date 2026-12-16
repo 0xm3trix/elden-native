@@ -765,6 +765,17 @@ final class SidePanel extends FrameLayout {
             box.addView(DrsSlider.view(act, Prefs.drs(act, game()), drsHead::setText, i -> { Prefs.drs(act, game(), i); Native.drsSet(Prefs.DRS[i][0], Prefs.DRS[i][1]); }));
         }
 
+        android.widget.CheckBox ofg = new android.widget.CheckBox(act);
+        ofg.setText("Built-in 2x Frame Gen (Optical Flow)");
+        ofg.setChecked(Prefs.builtinFrameGen(act, game()));
+        ofg.setOnCheckedChangeListener((b, on) -> {
+            Prefs.builtinFrameGen(act, game(), on);
+            pushLiveEnv("DM_VK_FRAME_GEN", on ? "1" : "0");
+            if (on && act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh(false);
+        });
+        box.addView(ofg);
+        note("Self-contained zero-DLL 2x Vulkan frame generation with HUD protection (runs before Frame Warp; pair with 30/40 fps cap).");
+
         lsfgNow = Lsfg.rows(act, box, "", () -> { Lsfg.push(act); refresh(); });
 
         Profile prof = Profile.of(game());

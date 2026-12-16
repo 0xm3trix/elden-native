@@ -188,6 +188,9 @@ final class Prefs {
     /** Asynchronous Reprojection (Frame Warp) toggle (DM_VK_FRAME_WARP: false by default, live in-game) */
     static boolean frameWarp(Context c, String titleId) { return of(c).getBoolean(gameKey("frame_warp", titleId), false); }
     static void frameWarp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("frame_warp", titleId), on).commit(); }
+    /** Built-in self-contained 2x Vulkan Optical-Flow Frame Generation (DM_VK_FRAME_GEN: false by default, independent of Frame Warp & Lossless.dll, live in-game) */
+    static boolean builtinFrameGen(Context c, String titleId) { return of(c).getBoolean(gameKey("builtin_frame_gen", titleId), false); }
+    static void builtinFrameGen(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("builtin_frame_gen", titleId), on).commit(); }
     /** Games whose speed follows the measured frame rate (their profile has fps_decouple sead: the host's sead_rate) get a frame limit instead of 60 / 30 / 20 locking.
      *  The limit is one of PACE_CAPS: 0 = 60 fps (the game's fastest rate, where the measured rate is clamped), or at most that many frames a second (paceOf) */
     static final int[] PACE_CAPS = {0, 45, 40, 30, 20};   // saved as the rate itself (fps_cap), not an index: 20 was added last, the others keep their meaning

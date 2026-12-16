@@ -72,6 +72,19 @@ add_custom_command(OUTPUT ${WARP3D_VERT_H}
   DEPENDS ${WARP3D_VERT_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
   COMMENT "glslc frame_warp_fs.vert -> vka_frame_warp_fs_vert_spv.h")
 
+# Built-in subgroup-free Vulkan 2x Optical-Flow Frame Generator shaders (vka_optflow.c)
+set(OF_SPV_HS)
+foreach(sh luma down flow smooth interp)
+  set(OF_IN ${GFX}/vk_android/present/of_${sh}.frag)
+  set(OF_OUT ${GEN}/vka_of_${sh}_spv.h)
+  add_custom_command(OUTPUT ${OF_OUT}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+            --glslc "${NX_GLSLC}" --in "${OF_IN}" --out "${OF_OUT}" --symbol vka_of_${sh}_frag
+    DEPENDS ${OF_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+    COMMENT "glslc of_${sh}.frag -> vka_of_${sh}_spv.h")
+  list(APPEND OF_SPV_HS ${OF_OUT})
+endforeach()
+
 # The host: every C file of dm/host but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
 file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
 list(REMOVE_ITEM HOST_C ${HOST}/hle_movie_avc.c)   # VideoToolbox: dm/host/plat/movie_avc_android.c stands in
@@ -146,7 +159,7 @@ function(nxhost_add tgt game)
   # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
   set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
   add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H} ${WARP_SPV_H} ${WARP3D_SPV_H} ${WARP3D_VERT_H})
+  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H} ${WARP_SPV_H} ${WARP3D_SPV_H} ${WARP3D_VERT_H} ${OF_SPV_HS})
   add_dependencies(${tgt} ${tgt}_seed)
   target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)

@@ -473,8 +473,23 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
             for (size_t t = 0; t < c->gens; t++) if (outs[t]) vka_img_barrier(cb, outs[t], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             r = vk.vkEndCommandBuffer(cb);
         }
-        VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
-        if (!r) { pthread_mutex_lock(&V.qmu); r = vk.vkQueueSubmit(V.q, 1, &si, VK_NULL_HANDLE); pthread_mutex_unlock(&V.qmu); }
+        VkFence init_f = VK_NULL_HANDLE;
+        VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (!r) r = vk.vkCreateFence(V.dev, &fci, NULL, &init_f);
+        if (!r) {
+            uint64_t gw_ns = (uint64_t)(VKA_ENVF("DM_VK_PRESENT_GATE_WAIT", V.driver_id == VK_DRIVER_ID_MESA_TURNIP ? 30.0 : 0.0) * 1e6), gw_t0 = now_ns();
+            for (;;) {
+                pthread_mutex_lock(&V.qmu);
+                if (vka_hung() || !vka_gate_pending() || !gw_ns || now_ns() - gw_t0 >= gw_ns) break;
+                pthread_mutex_unlock(&V.qmu);
+                vka_gate_drain(gw_ns - (now_ns() - gw_t0));
+            }
+            VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
+            r = vka_hung() ? VK_ERROR_DEVICE_LOST : vk.vkQueueSubmit(V.q, 1, &si, init_f);
+            pthread_mutex_unlock(&V.qmu);
+            if (!r) vk.vkWaitForFences(V.dev, 1, &init_f, VK_TRUE, 2000000000ull);
+        }
+        if (init_f) vk.vkDestroyFence(V.dev, init_f, NULL);
         if (r) { VRED("lsfg: layout setup: %d", r); c->bad = 1; }
     }
     if (c->bad) { if (c->cpool) vka_queue_idle(); lsfg_chain_free(c); return NULL; }   // (a submitted setup done before its command buffer goes)

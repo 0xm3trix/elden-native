@@ -428,6 +428,8 @@ final class GameSettings {
         // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
         speed.add(new Ui.Setting(a, "🌡️", Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
                 .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
+        speed.add(new Ui.Setting(a, "⚡", "Built-in 2x Frame Gen (Optical Flow)", null).toggle(a, Prefs.builtinFrameGen(a, id), (b, on) -> Prefs.builtinFrameGen(a, id, on))
+                .says("Zero-DLL Vulkan 2x optical-flow interpolation with HUD protection (pairs cleanly with Frame Warp; live in-game).", "Off — native frames only (unless Lossless Scaling is enabled)."));
         speed.add(new Ui.Setting(a, "🔋", "Eco Power Mode (~5W)", null).toggle(a, Prefs.ecoMode(a, id), (b, on) -> Prefs.ecoMode(a, id, on))
                 .says("Unlocks GPU clock floor, parks Prime CPU cores & relaxes ADPF (live in-game).", "Full GPU clock floor and all CPU cores for maximum frame rate."));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, "🎮", Tx.s(R.string.common_gpu_driver), v -> driver(a, g, again)).value(driverShort(a, id)).chevron(a)));

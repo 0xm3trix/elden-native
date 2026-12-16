@@ -30,14 +30,14 @@ float hud_box(vec2 p, vec2 bmin, vec2 bmax, float f) {
     return 1.0 - smoothstep(0.0, f, dist);
 }
 
-// Elden Ring 16:9 HUD protection mask (keeps all static UI elements completely stationary)
+// Elden Ring 16:9 HUD protection mask (tight boxes + wide 0.075 UV feather -> max spatial stretch <= 11%, no rubber warp!)
 float er_hud_mask(vec2 u) {
-    float f = 0.038;
+    float f = 0.075;
     float m = 0.0;
-    m = max(m, hud_box(u, vec2(0.00, 0.00), vec2(0.62, 0.145), f)); // Top-left HP/FP/Stamina/Rune + top-center compass
-    m = max(m, hud_box(u, vec2(0.00, 0.60), vec2(0.23, 1.00),  f)); // Bottom-left equipment slots + Ash of War label
-    m = max(m, hud_box(u, vec2(0.84, 0.88), vec2(1.00, 1.00),  f)); // Bottom-right rune counter
-    m = max(m, hud_box(u, vec2(0.18, 0.86), vec2(0.82, 0.97),  f)); // Bottom-center boss health bar & prompts
+    m = max(m, hud_box(u, vec2(0.00, 0.00), vec2(0.54, 0.090), f)); // Top-left HP/FP/Stamina/Great Rune
+    m = max(m, hud_box(u, vec2(0.39, 0.09), vec2(0.61, 0.135), f)); // Top-center compass
+    m = max(m, hud_box(u, vec2(0.00, 0.68), vec2(0.18, 1.00),  f)); // Bottom-left equipment slots
+    m = max(m, hud_box(u, vec2(0.84, 0.89), vec2(1.00, 1.00),  f)); // Bottom-right rune counter
     return m;
 }
 
@@ -61,7 +61,8 @@ void main() {
     vec2 suv = clamp(pc.crop.xy + w_clamped * pc.crop.zw, pc.clamp_uv.xy, pc.clamp_uv.zw);
     vec3 col = texture(tex, suv).rgb;
 
-    // Optional lightweight single-pass contrast-adaptive sharpening (preserves Odin 3 sharpener without an extra pass)
+    // Exact AMD FidelityFX RCAS (luma-guided anti-ringing sharpening, matching standalone rcas_copy() 1:1!)
+    // Preserves DM_VK_PRESENT_SHARP=1..100 at exact display/source pixel pitch with zero extra render pass.
     if (pc.warp.w > 0.001 && edge_d <= 0.0) {
         vec2 dx = vec2(pc.tex_inv.x, 0.0);
         vec2 dy = vec2(0.0, pc.tex_inv.y);
@@ -69,11 +70,27 @@ void main() {
         vec3 s = sample_clamped(suv + dy);
         vec3 l = sample_clamped(suv - dx);
         vec3 r = sample_clamped(suv + dx);
-        vec3 mn = min(col, min(min(n, s), min(l, r)));
-        vec3 mx = max(col, max(max(n, s), max(l, r)));
-        vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
-        vec3 k = sqrt(amp) * (-0.18 * pc.warp.w);
-        col = clamp((col + (n + s + l + r) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
+
+        // AMD RCAS noise attenuation in luma
+        float bL = dot(n,   vec3(0.25, 0.5, 0.25));
+        float dL = dot(l,   vec3(0.25, 0.5, 0.25));
+        float eL = dot(col, vec3(0.25, 0.5, 0.25));
+        float fL = dot(r,   vec3(0.25, 0.5, 0.25));
+        float hL = dot(s,   vec3(0.25, 0.5, 0.25));
+        float nz = 0.25 * (bL + dL + fL + hL) - eL;
+        float mxL = max(max(bL, dL), max(eL, max(fL, hL)));
+        float mnL = min(min(bL, dL), min(eL, min(fL, hL)));
+        nz = clamp(abs(nz) / max(mxL - mnL, 1e-4), 0.0, 1.0);
+        nz = -0.5 * nz + 1.0;
+
+        // Per-channel min/max anti-ringing lobe (FSR_RCAS_LIMIT = 0.1875)
+        vec3 mn4 = min(min(n, s), min(l, r));
+        vec3 mx4 = max(max(n, s), max(l, r));
+        vec3 hitMin = min(mn4, col) / max(4.0 * mx4, vec3(1e-4));
+        vec3 hitMax = (1.0 - max(mx4, col)) / min(4.0 * mn4 - 4.0, vec3(-1e-4));
+        vec3 lobeRGB = max(-hitMin, hitMax);
+        float lobe = max(-0.1875, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * pc.warp.w * nz;
+        col = clamp((col + (n + s + l + r) * lobe) / (1.0 + 4.0 * lobe), 0.0, 1.0);
     }
 
     // Feathered border darkening when reprojection reaches past the captured viewport edge
