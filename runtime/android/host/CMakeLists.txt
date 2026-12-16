@@ -57,6 +57,20 @@ add_custom_command(OUTPUT ${WARP_SPV_H}
           --glslc "${NX_GLSLC}" --in "${WARP_FRAG_IN}" --out "${WARP_SPV_H}" --symbol vka_frame_warp_frag
   DEPENDS ${WARP_FRAG_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
   COMMENT "glslc frame_warp.frag -> vka_frame_warp_spv.h")
+set(WARP3D_FRAG_IN ${GFX}/vk_android/present/frame_warp_3d.frag)
+set(WARP3D_SPV_H ${GEN}/vka_frame_warp_3d_spv.h)
+add_custom_command(OUTPUT ${WARP3D_SPV_H}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+          --glslc "${NX_GLSLC}" --in "${WARP3D_FRAG_IN}" --out "${WARP3D_SPV_H}" --symbol vka_frame_warp_3d_frag
+  DEPENDS ${WARP3D_FRAG_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+  COMMENT "glslc frame_warp_3d.frag -> vka_frame_warp_3d_spv.h")
+set(WARP3D_VERT_IN ${GFX}/vk_android/present/frame_warp_fs.vert)
+set(WARP3D_VERT_H ${GEN}/vka_frame_warp_fs_vert_spv.h)
+add_custom_command(OUTPUT ${WARP3D_VERT_H}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+          --glslc "${NX_GLSLC}" --in "${WARP3D_VERT_IN}" --out "${WARP3D_VERT_H}" --symbol vka_frame_warp_fs_vert
+  DEPENDS ${WARP3D_VERT_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+  COMMENT "glslc frame_warp_fs.vert -> vka_frame_warp_fs_vert_spv.h")
 
 # The host: every C file of dm/host but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
 file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
@@ -132,7 +146,7 @@ function(nxhost_add tgt game)
   # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
   set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
   add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H} ${WARP_SPV_H})
+  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H} ${WARP_SPV_H} ${WARP3D_SPV_H} ${WARP3D_VERT_H})
   add_dependencies(${tgt} ${tgt}_seed)
   target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)

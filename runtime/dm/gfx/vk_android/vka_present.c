@@ -221,6 +221,16 @@ static int one_pass_wanted(void) { int ps = present_scale(); return ps == PS_BIC
 static int present_sharp_pct(void) { int s = VKA_ENV("DM_VK_PRESENT_SHARP", 0); return s < 0 ? 0 : s > 100 ? 100 : s; }
 // Asynchronous Reprojection (Frame Warp) toggle (DM_VK_FRAME_WARP: 0 = off by default, 1 = on; live-tunable)
 static int frame_warp_wanted(void) { return VKA_ENV("DM_VK_FRAME_WARP", 0) != 0; }
+int vka_warp_wanted(void) { return frame_warp_wanted(); }
+static _Atomic int g_fg_on_a;
+static _Atomic uint64_t g_warp_3d_ns;
+int vka_warp_fg_active(void) { return atomic_load_explicit(&g_fg_on_a, memory_order_relaxed) != 0; }
+void vka_warp_3d_note(uint64_t frame) { (void)frame; atomic_store_explicit(&g_warp_3d_ns, now_ns(), memory_order_relaxed); }
+int vka_warp_3d_active(void) {
+    if (!VKA_ENV("DM_VK_FRAME_WARP_3D", 0) || vka_warp_fg_active()) return 0;
+    uint64_t t = atomic_load_explicit(&g_warp_3d_ns, memory_order_relaxed), now = now_ns();
+    return t && now >= t && (now - t) < 120000000ull;
+}
 
 // The letterboxed picture [dx, dx + dw) x [dy, dy + dh) of the display (what the user sees, g_ext turned back by g_pre) from the texture's crop, drawn into swapchain image idx
 // turned by g_pre: the preTransform is the turn applied to the content before presentation, so ROTATE_90 draws the picture a quarter turn clockwise, and the display's
@@ -546,6 +556,92 @@ static int scale_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im,
 // Single-pass fullscreen fragment shader (present/frame_warp.frag, compiled to SPIR-V via glslc in CMake) writing directly into swapchain
 // image idx (VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) to preserve Adreno 830 UBWC. Runs inside present_one() — strictly after Frame Gen
 // (vka_fg_frame in present_main) and before ovl_draw() and vkQueuePresentKHR. Disabled by default (DM_VK_FRAME_WARP=0).
+static pthread_mutex_t g_warp_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    float cur_du, cur_dv, ema_dt;
+    int last_bypass, bypass_logs;
+    uint64_t stat_n, stat_bypass;
+    double stat_px_sum, stat_dt_sum;
+} g_warp_st;
+
+void vka_warp_eval(float *out_du, float *out_dv, int *out_bypass, double *out_age_s, int dw, int dh, const char *tag) {
+    dm_warp_input wi = {0};
+    dm_warp_input_snapshot(&wi);
+    uint64_t now = now_ns();
+    double age_s = (wi.game_read_ns && now > wi.game_read_ns) ? (double)(now - wi.game_read_ns) / 1e9 : 0.0;
+    int stale = !wi.game_read_ns || age_s > 0.150;
+    int bypass = wi.bypass_lockon || wi.bypass_menu || wi.bypass_panel || stale;
+    int dbg = VKA_ENV("DM_VK_FRAME_WARP_DEBUG", 0);
+
+    pthread_mutex_lock(&g_warp_mu);
+    if (bypass != g_warp_st.last_bypass && (dbg || g_warp_st.bypass_logs < 24)) {
+        g_warp_st.bypass_logs++;
+        VLOG("frame_warp (%s): bypass=%d (lockon=%d menu=%d panel=%d stale=%d)", tag ? tag : "2d",
+             bypass, wi.bypass_lockon, wi.bypass_menu, wi.bypass_panel, stale);
+    }
+    g_warp_st.last_bypass = bypass;
+
+    // Smooth input-to-present latency (EMA) so per-frame thread timing jitter never wobbles the warp amplitude
+    double age_clamped = age_s < 0.006 ? 0.006 : age_s > 0.040 ? 0.040 : age_s;
+    if (g_warp_st.ema_dt <= 0.0f) g_warp_st.ema_dt = (float)age_clamped;
+    else if (!stale) g_warp_st.ema_dt += ((float)age_clamped - g_warp_st.ema_dt) * 0.10f;
+
+    float tgt_du = 0.0f, tgt_dv = 0.0f;
+    if (!bypass) {
+        float dz = (float)VKA_ENVF("DM_VK_FRAME_WARP_DZ", 0.14);
+        if (dz < 0.0f) dz = 0.0f; else if (dz > 0.5f) dz = 0.5f;
+        float mag = hypotf(wi.rx, wi.ry);
+        if (mag > dz) {
+            float m = (mag - dz) / (1.0f - dz);
+            if (m > 1.0f) m = 1.0f;
+            float dir_x = wi.rx / mag, dir_y = wi.ry / mag;
+            float resp = powf(m, 1.50f);
+            // Angular-velocity auto-damping via smoothstep(0.55, 1.00, m) to keep fast pans calm and subtle
+            float t = (m - 0.55f) / 0.45f;
+            if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+            float ss = t * t * (3.0f - 2.0f * t);
+            float damp = 1.0f - 0.45f * ss;
+            float gain = (float)VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0);
+            if (gain < 0.0f) gain = 0.0f; else if (gain > 3.0f) gain = 3.0f;
+            float max_uv = (float)VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.014);
+            if (max_uv < 0.002f) max_uv = 0.002f; else if (max_uv > 0.06f) max_uv = 0.06f;
+            // Tight latency-shave scaling (~5-14 px at 1080p) with gentler vertical pitch for 3rd-person camera stability
+            float raw_du =  dir_x * resp * damp * 0.55f * gain * g_warp_st.ema_dt;
+            float raw_dv = -dir_y * resp * damp * 0.25f * gain * g_warp_st.ema_dt;
+            tgt_du = max_uv * tanhf(raw_du / max_uv);
+            tgt_dv = max_uv * tanhf(raw_dv / max_uv);
+        }
+    }
+    if (bypass) {
+        g_warp_st.cur_du = 0.0f;
+        g_warp_st.cur_dv = 0.0f;
+    } else {
+        float alpha = (tgt_du == 0.0f && tgt_dv == 0.0f) ? 0.45f : 0.55f;
+        g_warp_st.cur_du += (tgt_du - g_warp_st.cur_du) * alpha;
+        g_warp_st.cur_dv += (tgt_dv - g_warp_st.cur_dv) * alpha;
+        if (fabsf(g_warp_st.cur_du) < 1e-5f) g_warp_st.cur_du = 0.0f;
+        if (fabsf(g_warp_st.cur_dv) < 1e-5f) g_warp_st.cur_dv = 0.0f;
+    }
+    float du = g_warp_st.cur_du, dv = g_warp_st.cur_dv;
+
+    g_warp_st.stat_n++;
+    if (bypass) g_warp_st.stat_bypass++;
+    g_warp_st.stat_px_sum += hypot((double)du * dw, (double)dv * dh);
+    g_warp_st.stat_dt_sum += age_s * 1000.0;
+    if (g_warp_st.stat_n >= 300) {
+        VLOG("frame_warp (%s): %llu frames (bypassed %llu), avg |shift| %.2f px, avg input age %.1f ms",
+             tag ? tag : "2d", (unsigned long long)g_warp_st.stat_n, (unsigned long long)g_warp_st.stat_bypass,
+             g_warp_st.stat_px_sum / (double)g_warp_st.stat_n, g_warp_st.stat_dt_sum / (double)g_warp_st.stat_n);
+        g_warp_st.stat_n = g_warp_st.stat_bypass = 0; g_warp_st.stat_px_sum = g_warp_st.stat_dt_sum = 0.0;
+    }
+    pthread_mutex_unlock(&g_warp_mu);
+
+    if (out_du) *out_du = du;
+    if (out_dv) *out_dv = dv;
+    if (out_bypass) *out_bypass = bypass;
+    if (out_age_s) *out_age_s = age_s;
+}
+
 #ifdef VKA_HAS_FRAME_WARP
 typedef struct {
     int32_t m[6];      // pre-rotation matrix rows + translation (matches present_uv.h / RCAS)
@@ -565,10 +661,6 @@ static struct {
     VkDescriptorPool pool;
     VkDescriptorSet set[NFRAME];
     VkSampler samp;
-    float cur_du, cur_dv, ema_dt;
-    int last_bypass, bypass_logs;
-    uint64_t stat_n, stat_bypass;
-    double stat_px_sum, stat_dt_sum;
 } g_warp;
 static int warp_base(void) {
     if (g_warp.base) return g_warp.base > 0;
@@ -632,71 +724,10 @@ static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
     VkImageView src = vka_view(im, g_pfmt ? g_pfmt : raw_unorm_twin(im->f.vk), VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, vka_swap_rb() ? &g_swz_rb : NULL);
     if (!src) { VRED_ONCE("frame_warp: window texture serial %llu has no view to sample: fallback", (unsigned long long)im->serial); return 0; }
 
-    dm_warp_input wi = {0};
-    dm_warp_input_snapshot(&wi);
-    uint64_t now = now_ns();
-    double age_s = (wi.game_read_ns && now > wi.game_read_ns) ? (double)(now - wi.game_read_ns) / 1e9 : 0.0;
-    int stale = !wi.game_read_ns || age_s > 0.150;
-    int bypass = wi.bypass_lockon || wi.bypass_menu || wi.bypass_panel || stale;
+    float du = 0.0f, dv = 0.0f;
+    int bypass = 0;
+    vka_warp_eval(&du, &dv, &bypass, NULL, dw, dh, "2d");
     int dbg = VKA_ENV("DM_VK_FRAME_WARP_DEBUG", 0);
-    if (bypass != g_warp.last_bypass && (dbg || g_warp.bypass_logs < 24)) {
-        g_warp.bypass_logs++;
-        VLOG("frame_warp: bypass=%d (lockon=%d menu=%d panel=%d stale=%d)", bypass, wi.bypass_lockon, wi.bypass_menu, wi.bypass_panel, stale);
-    }
-    g_warp.last_bypass = bypass;
-
-    // Smooth input-to-present latency (EMA) so per-frame thread timing jitter never wobbles the warp amplitude
-    double age_clamped = age_s < 0.006 ? 0.006 : age_s > 0.040 ? 0.040 : age_s;
-    if (g_warp.ema_dt <= 0.0f) g_warp.ema_dt = (float)age_clamped;
-    else if (!stale) g_warp.ema_dt += ((float)age_clamped - g_warp.ema_dt) * 0.10f;
-
-    float tgt_du = 0.0f, tgt_dv = 0.0f;
-    if (!bypass) {
-        float dz = (float)VKA_ENVF("DM_VK_FRAME_WARP_DZ", 0.14);
-        if (dz < 0.0f) dz = 0.0f; else if (dz > 0.5f) dz = 0.5f;
-        float mag = hypotf(wi.rx, wi.ry);
-        if (mag > dz) {
-            float m = (mag - dz) / (1.0f - dz);
-            if (m > 1.0f) m = 1.0f;
-            float dir_x = wi.rx / mag, dir_y = wi.ry / mag;
-            float resp = powf(m, 1.50f);
-            // Angular-velocity auto-damping via smoothstep(0.55, 1.00, m) to keep fast pans calm and subtle
-            float t = (m - 0.55f) / 0.45f;
-            if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
-            float ss = t * t * (3.0f - 2.0f * t);
-            float damp = 1.0f - 0.45f * ss;
-            float gain = (float)VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0);
-            if (gain < 0.0f) gain = 0.0f; else if (gain > 3.0f) gain = 3.0f;
-            float max_uv = (float)VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.014);
-            if (max_uv < 0.002f) max_uv = 0.002f; else if (max_uv > 0.06f) max_uv = 0.06f;
-            // Tight latency-shave scaling (~5-14 px at 1080p) with gentler vertical pitch for 3rd-person camera stability
-            float raw_du =  dir_x * resp * damp * 0.55f * gain * g_warp.ema_dt;
-            float raw_dv = -dir_y * resp * damp * 0.25f * gain * g_warp.ema_dt;
-            tgt_du = max_uv * tanhf(raw_du / max_uv);
-            tgt_dv = max_uv * tanhf(raw_dv / max_uv);
-        }
-    }
-    if (bypass) {
-        g_warp.cur_du = 0.0f;
-        g_warp.cur_dv = 0.0f;
-    } else {
-        float alpha = (tgt_du == 0.0f && tgt_dv == 0.0f) ? 0.45f : 0.55f;
-        g_warp.cur_du += (tgt_du - g_warp.cur_du) * alpha;
-        g_warp.cur_dv += (tgt_dv - g_warp.cur_dv) * alpha;
-        if (fabsf(g_warp.cur_du) < 1e-5f) g_warp.cur_du = 0.0f;
-        if (fabsf(g_warp.cur_dv) < 1e-5f) g_warp.cur_dv = 0.0f;
-    }
-
-    g_warp.stat_n++;
-    if (bypass) g_warp.stat_bypass++;
-    g_warp.stat_px_sum += hypot((double)g_warp.cur_du * dw, (double)g_warp.cur_dv * dh);
-    g_warp.stat_dt_sum += age_s * 1000.0;
-    if (g_warp.stat_n >= 300) {
-        VLOG("frame_warp: %llu frames (bypassed %llu), avg |shift| %.2f px, avg input age %.1f ms",
-             (unsigned long long)g_warp.stat_n, (unsigned long long)g_warp.stat_bypass,
-             g_warp.stat_px_sum / (double)g_warp.stat_n, g_warp.stat_dt_sum / (double)g_warp.stat_n);
-        g_warp.stat_n = g_warp.stat_bypass = 0; g_warp.stat_px_sum = g_warp.stat_dt_sum = 0.0;
-    }
 
     vka_barrier(cb);   // replay writes to the window texture (earlier submissions, in queue order)
     VkDescriptorImageInfo ii = {g_warp.samp, src, VK_IMAGE_LAYOUT_GENERAL};
@@ -724,13 +755,15 @@ static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
     pc.clamp_uv[1] = ((float)cy + 0.5f) / th;
     pc.clamp_uv[2] = ((float)(cx + cw) - 0.5f) / tw;
     pc.clamp_uv[3] = ((float)(cy + ch) - 0.5f) / th;
-    pc.warp[0] = g_warp.cur_du;
-    pc.warp[1] = g_warp.cur_dv;
+    pc.warp[0] = du;
+    pc.warp[1] = dv;
     pc.warp[2] = (float)VKA_ENVF("DM_VK_FRAME_WARP_FEATHER", 0.014);
     pc.warp[3] = sharp_pct > 0 ? (float)sharp_pct / 100.0f : 0.0f;
     pc.tex_inv[0] = 1.0f / tw;
     pc.tex_inv[1] = 1.0f / th;
-    pc.tex_inv[2] = dbg ? (bypass ? 3.0f : (fabsf(g_warp.cur_du) > 1e-4f || fabsf(g_warp.cur_dv) > 1e-4f ? 2.0f : 1.0f)) : 0.0f;
+    float dbg_st = bypass ? 3.0f : (fabsf(du) > 1e-4f || fabsf(dv) > 1e-4f ? 2.0f : 1.0f);
+    pc.tex_inv[2] = dbg >= 2 ? (dbg_st + 4.0f) : (dbg ? dbg_st : 0.0f);
+    pc.tex_inv[3] = VKA_ENV("DM_VK_FRAME_WARP_HUD_MASK", 1) ? 1.0f : 0.0f;
 
     VkRect2D sc = {{0, 0}, g_ext};
     vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -1203,7 +1236,7 @@ static int present_one(const pq_item *it) {
         fsr = 0;
     }
     int sharp_pct = present_sharp_pct();
-    if (frame_warp_wanted() && im && im->inited && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->f.kind == 0 && im->samples == 1
+    if (frame_warp_wanted() && !vka_warp_3d_active() && im && im->inited && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->f.kind == 0 && im->samples == 1
         && (im->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
         && (g_surf_usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && g_sview[idx]
         && warp_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh, sharp_pct)) {
@@ -1341,6 +1374,7 @@ static void *present_main(void *arg) {
         int ng = g_surf ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period) : 0;
         double game_period = it.period;
         g_fg_on = out_period > 0;
+        atomic_store_explicit(&g_fg_on_a, g_fg_on, memory_order_relaxed);
         if (out_period > 0) it.period = out_period;
         for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }
         it.hold = ng ? hold : game_period;

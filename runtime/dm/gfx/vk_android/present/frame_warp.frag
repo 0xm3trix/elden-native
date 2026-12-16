@@ -1,8 +1,9 @@
 #version 450
 // Asynchronous Reprojection (Frame Warp) fullscreen fragment shader for Adreno 830 / Vulkan 1.3.
-// Draws directly into the swapchain color attachment (COLOR_ATTACHMENT_OPTIMAL) to preserve UBWC,
-// handling Android surface pre-rotation (g_pre), lower-left origin flip, feathered border clamping,
-// and optional single-pass contrast-adaptive sharpening.
+// Draws directly into the swapchain color attachment (COLOR_ATTACHMENT_OPTIMAL) AFTER all
+// game 3D rendering and post-processing (preserving UBWC, motion blur, bloom, and character
+// silhouettes with zero jitter), with feathered screen-space HUD protection so Elden Ring's
+// HP/FP/Stamina bars, compass, item slots, boss bar, and rune counter stay 100% locked.
 
 layout(set = 0, binding = 0) uniform sampler2D tex;
 
@@ -13,7 +14,7 @@ layout(push_constant) uniform P {
     vec4  crop;     // (cx/tw, cy/th, cw/tw, ch/th); crop.y & crop.w handle lower-left origin
     vec4  clamp_uv; // half-texel-inset texture UV bounds (u_min, v_min, u_max, v_max)
     vec4  warp;     // (du, dv, feather_uv, sharp_strength)
-    vec4  tex_inv;  // (1.0/tw, 1.0/th, debug_mode, 0.0)
+    vec4  tex_inv;  // (1.0/tw, 1.0/th, debug_mode, hud_mask_enable)
 } pc;
 
 layout(location = 0) out vec4 o;
@@ -22,13 +23,35 @@ vec3 sample_clamped(vec2 uv) {
     return texture(tex, clamp(uv, pc.clamp_uv.xy, pc.clamp_uv.zw)).rgb;
 }
 
+// Smooth signed-box mask: 1.0 inside [bmin, bmax], smoothly feathering to 0.0 over `f` outside
+float hud_box(vec2 p, vec2 bmin, vec2 bmax, float f) {
+    vec2 d = max(bmin - p, p - bmax);
+    float dist = max(d.x, d.y);
+    return 1.0 - smoothstep(0.0, f, dist);
+}
+
+// Elden Ring 16:9 HUD protection mask (keeps all static UI elements completely stationary)
+float er_hud_mask(vec2 u) {
+    float f = 0.038;
+    float m = 0.0;
+    m = max(m, hud_box(u, vec2(0.00, 0.00), vec2(0.62, 0.145), f)); // Top-left HP/FP/Stamina/Rune + top-center compass
+    m = max(m, hud_box(u, vec2(0.00, 0.60), vec2(0.23, 1.00),  f)); // Bottom-left equipment slots + Ash of War label
+    m = max(m, hud_box(u, vec2(0.84, 0.88), vec2(1.00, 1.00),  f)); // Bottom-right rune counter
+    m = max(m, hud_box(u, vec2(0.18, 0.86), vec2(0.82, 0.97),  f)); // Bottom-center boss health bar & prompts
+    return m;
+}
+
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     vec2 dp = vec2(q.x * pc.m.xy + q.y * pc.m.zw + pc.t) + 0.5;
     vec2 u_disp = dp * pc.inv_dst;
 
+    // Attenuate warp smoothly to 0.0 over Elden Ring HUD regions so UI never slides side-to-side
+    float hud = pc.tex_inv.w > 0.5 ? er_hud_mask(u_disp) : 0.0;
+    vec2 eff_warp = pc.warp.xy * (1.0 - hud);
+
     // Late 2D camera reprojection shift in display-local UV space (+x right, +y down)
-    vec2 w = u_disp + pc.warp.xy;
+    vec2 w = u_disp + eff_warp;
 
     // Distance outside [0, 1] for feathered border clamping (prevents harsh edge streaking)
     vec2 over = max(vec2(0.0) - w, max(w - vec2(1.0), vec2(0.0)));
@@ -59,14 +82,19 @@ void main() {
         col = mix(col, col * 0.20, feather);
     }
 
-    // Optional live debug status indicator (DM_VK_FRAME_WARP_DEBUG=1): bottom-right 10x10 px dot
-    // debug_mode: 1.0 = armed/idle (blue), 2.0 = actively warping (green), 3.0 = bypassed R3/menu (amber)
+    // Optional live debug visualization:
+    // DM_VK_FRAME_WARP_DEBUG=1: status dot (blue=idle, green=warping, amber=bypassed)
+    // DM_VK_FRAME_WARP_DEBUG=2: status dot + subtle cyan tint on HUD-protected zones
     if (pc.tex_inv.z > 0.5) {
+        if (pc.tex_inv.z > 3.5 && hud > 0.05) {
+            col = mix(col, vec3(0.0, 0.85, 1.0), hud * 0.22);
+        }
         vec2 corner = (1.0 - u_disp) / pc.inv_dst;
         if (corner.x >= 8.0 && corner.x <= 18.0 && corner.y >= 8.0 && corner.y <= 18.0) {
-            if (pc.tex_inv.z > 2.5) col = vec3(1.0, 0.65, 0.0);      // amber: bypassed (R3 lock-on / menu)
-            else if (pc.tex_inv.z > 1.5) col = vec3(0.15, 0.95, 0.3); // green: warping active
-            else col = vec3(0.2, 0.55, 1.0);                          // blue: armed / idle
+            float st = mod(pc.tex_inv.z, 4.0);
+            if (st > 2.5) col = vec3(1.0, 0.65, 0.0);
+            else if (st > 1.5) col = vec3(0.15, 0.95, 0.3);
+            else col = vec3(0.2, 0.55, 1.0);
         }
     }
 
