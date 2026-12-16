@@ -828,6 +828,15 @@ final class SidePanel extends FrameLayout {
         TextView sharpHead = head("Screen sharpening");
         box.addView(StepSlider.view(act, "Screen sharpening", Prefs.PRESENT_SHARP_NAMES, Prefs.presentSharp(act, game()), "Off", "Sharpest", sharpHead::setText,
                 i -> { Prefs.presentSharp(act, game(), i); pushLiveEnv("DM_VK_PRESENT_SHARP", String.valueOf(Prefs.PRESENT_SHARP_PCT[i])); }));
+        android.widget.CheckBox warp = new android.widget.CheckBox(act);
+        warp.setText("Frame Warp (camera reprojection)");
+        warp.setChecked(Prefs.frameWarp(act, game()));
+        warp.setOnCheckedChangeListener((b, on) -> {
+            Prefs.frameWarp(act, game(), on);
+            pushLiveEnv("DM_VK_FRAME_WARP", on ? "1" : "0");
+        });
+        box.addView(warp);
+        note("Late 2D camera warp before present (auto-bypasses on R3 lock-on & menus). Off by default.");
         note(act instanceof GameActivity && ((GameActivity) act).live() ? Tx.s(R.string.game_applies_from_the_next_frame)
                 : Tx.s(R.string.game_applies_at_the_next_start));
 

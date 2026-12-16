@@ -40,6 +40,24 @@ foreach(s ${ASM_IN})
   list(APPEND ASM_OUT ${o})
 endforeach()
 
+# Frame Warp fullscreen fragment shader compiled to SPIR-V via NDK glslc (vka_present.c)
+find_program(NX_GLSLC NAMES glslc
+  HINTS
+    "${ANDROID_NDK}/shader-tools/windows-x86_64"
+    "${ANDROID_NDK}/shader-tools/linux-x86_64"
+    "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+    "C:/Android/Ndkr30/android-ndk-r30/shader-tools/windows-x86_64")
+if(NOT NX_GLSLC)
+  message(FATAL_ERROR "glslc not found in Android NDK shader-tools (needed for frame_warp.frag)")
+endif()
+set(WARP_FRAG_IN ${GFX}/vk_android/present/frame_warp.frag)
+set(WARP_SPV_H ${GEN}/vka_frame_warp_spv.h)
+add_custom_command(OUTPUT ${WARP_SPV_H}
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+          --glslc "${NX_GLSLC}" --in "${WARP_FRAG_IN}" --out "${WARP_SPV_H}" --symbol vka_frame_warp_frag
+  DEPENDS ${WARP_FRAG_IN} ${CMAKE_CURRENT_SOURCE_DIR}/compile_spv_header.py
+  COMMENT "glslc frame_warp.frag -> vka_frame_warp_spv.h")
+
 # The host: every C file of dm/host but the Apple-only ones (the same wildcard as the Makefile, so a new hle_*.c needs no change here)
 file(GLOB HOST_C CONFIGURE_DEPENDS ${HOST}/*.c)
 list(REMOVE_ITEM HOST_C ${HOST}/hle_movie_avc.c)   # VideoToolbox: dm/host/plat/movie_avc_android.c stands in
@@ -114,9 +132,9 @@ function(nxhost_add tgt game)
   # every build (a seed file added after CMake configured would not be seen by a DEPENDS list); game.py writes the header only when it changes
   set(SEED_H ${GEN}/${game}/vk_prewarm_seed.h)
   add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
-  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
+  add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H} ${WARP_SPV_H})
   add_dependencies(${tgt} ${tgt}_seed)
-  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+  target_include_directories(${tgt} PRIVATE ${GEN} ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
   target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)
   # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself

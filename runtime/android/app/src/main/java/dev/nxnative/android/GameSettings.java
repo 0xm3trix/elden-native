@@ -397,6 +397,8 @@ final class GameSettings {
                 picture.add(new Ui.Setting(a, "✨", Tx.s(R.string.common_fsr_sharpness), v -> sharpness(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         }
         picture.add(new Ui.Setting(a, "✨", "Screen sharpening", v -> presentSharp(a, g, again)).value(Prefs.PRESENT_SHARP_NAMES[Prefs.presentSharp(a, id)]).note("Post-process RCAS sharpening at any resolution (live in-game).").chevron(a));
+        picture.add(new Ui.Setting(a, "🌀", "Frame Warp (camera reprojection)", null).toggle(a, Prefs.frameWarp(a, id), (b, on) -> Prefs.frameWarp(a, id, on))
+                .says("Late 2D camera warp before present; auto-bypasses on R3 lock-on & menus (live in-game).", "Off — standard presentation with no reprojection."));
         picture.add(new Ui.Setting(a, "📺", Tx.s(R.string.common_display), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
