@@ -11,6 +11,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
+#include "../../host/dm_input.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -450,6 +451,23 @@ int vka_of_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     uint64_t count = OF.count++;
     int cur = (int)(count & 1u), prev = 1 - cur;
     int can_gen = count >= 1;
+
+    // Menu / map / host panel bypass: pause midpoint synthesis inside Elden Ring menus so cursor, slot, and
+    // text transitions stay 100% crisp with zero optical-flow morphing, while keeping OF.in[] warm for instant resume.
+    static int s_prev_menu = 0;
+    int menu_bypass = 0;
+    if (VKA_ENV("DM_VK_FRAME_GEN_MENU_BYPASS", 1)) {
+        dm_warp_input wi;
+        dm_warp_input_snapshot(&wi);
+        menu_bypass = wi.bypass_menu || wi.bypass_panel;
+    }
+    int skip_menu_edge = menu_bypass || s_prev_menu; // also skip 1 frame on menu->gameplay fade-out
+    s_prev_menu = menu_bypass;
+    if (skip_menu_edge) {
+        can_gen = 0;
+        *out_period = 0.0;
+        vka_fps_fg(0, 1);
+    }
 
     // Refresh-rate guard: only emit generated frame if panel has room (> 1.75 refreshes per game frame)
     uint64_t rns = VKA_ENV("DM_VK_FG_REFRESH_CAP", 1) ? vka_refresh_ns() : 0;
