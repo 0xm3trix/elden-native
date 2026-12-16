@@ -1745,6 +1745,15 @@ static int resolve(const prog_t *p, int st, vka_shader **out, unsigned *bad) {
     if (ps.bad & (1u << st | VKA_BAD_MISSING)) { *bad |= 1u << st | (ps.bad & VKA_BAD_MISSING); return 1; }   // (VKA_BAD_MISSING kept: not the device's cause)
     *out = ps.sh[st]; return 1;
 }
+static uint16_t resolve_tess(const prog_t *p, int st) {
+    if (!p || (st != 3 && st != 4)) return 0;
+    vka_progsh ps;
+    uint64_t sr = p->serial; typeof(g_pm[0]) *m = &g_pm[(sr ^ sr >> 6) & 63];
+    unsigned gen = vka_layer_gen();
+    if (sr && m->serial == sr && (m->gen == gen || !(m->ps.bad & VKA_BAD_MISSING))) ps = m->ps;
+    else if (!vka_prog_shaders(p, &ps)) return 0;
+    return ps.tess[st == 4];
+}
 // Vertex input: an attribute per input location the vertex shader reads (Location = NVN attribute index), each from its stream; an input no attribute feeds reads a zero buffer.
 // With VK_EXT_vertex_input_dynamic_state the descriptions are set per draw, else they go into the pipeline key
 static struct { VkVertexInputBindingDescription2EXT b[33]; VkVertexInputAttributeDescription2EXT a[32]; uint32_t nb, na, used, zb; int zero; } VI;
@@ -2602,8 +2611,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.topo = mesh ? 0 : (uint8_t)topo_class(topo);
     k.patch_cp = k.topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST ? (uint8_t)d->patch_size : 0;
     if (k.patch_cp && d->bst[4]) {
-        k.tess_mode = (uint8_t)vka_tess_mode(vka_tess_decl(nvn_prog_ctl(d->bst[4], 4)),
-                                           vka_tess_decl(nvn_prog_ctl(d->bst[3], 3)));
+        k.tess_mode = (uint8_t)vka_tess_mode(resolve_tess(d->bst[4], 4),
+                                             resolve_tess(d->bst[3], 3));
     }
     if (k.patch_cp) {
         static uint64_t seen[64]; static int used;
