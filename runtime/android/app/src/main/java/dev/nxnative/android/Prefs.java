@@ -173,6 +173,18 @@ final class Prefs {
     static void panelHinted(Context c, boolean v) { of(c).edit().putBoolean("panel_hint", v).commit(); }
     static int panelText(Context c) { return PanelLook.of(of(c).getInt("panel_text", PanelLook.NORMAL)); }
     static void panelText(Context c, int v) { of(c).edit().putInt("panel_text", PanelLook.of(v)).commit(); }
+    /** Standalone post-present AMD RCAS sharpening (DM_VK_PRESENT_SHARP: 0..100, works at any resolution including 1:1 and downscale) */
+    static final int[] PRESENT_SHARP_PCT = {0, 25, 50, 75, 100};
+    static final String[] PRESENT_SHARP_NAMES = {"Off", "Low (25%)", "Medium (50%)", "High (75%)", "Max (100%)"};
+    static int presentSharp(Context c, String titleId) {
+        int i = of(c).getInt(gameKey("present_sharp", titleId), 0);
+        return i >= 0 && i < PRESENT_SHARP_PCT.length ? i : 0;
+    }
+    static void presentSharp(Context c, String titleId, int idx) {
+        int clamped = idx >= 0 && idx < PRESENT_SHARP_PCT.length ? idx : 0;
+        of(c).edit().putInt(gameKey("present_sharp", titleId), clamped).commit();
+    }
+    static int presentSharpPct(Context c, String titleId) { return PRESENT_SHARP_PCT[presentSharp(c, titleId)]; }
     /** Games whose speed follows the measured frame rate (their profile has fps_decouple sead: the host's sead_rate) get a frame limit instead of 60 / 30 / 20 locking.
      *  The limit is one of PACE_CAPS: 0 = 60 fps (the game's fastest rate, where the measured rate is clamped), or at most that many frames a second (paceOf) */
     static final int[] PACE_CAPS = {0, 45, 40, 30, 20};   // saved as the rate itself (fps_cap), not an index: 20 was added last, the others keep their meaning
@@ -222,7 +234,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "present_sharp", "drs2", "ram_saver", "ram_saver_strong", "decouple", "hold60", "vk_adpf_span_any", "eco_mode", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "screen_scale", "custom_card"};
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -570,6 +582,13 @@ final class Prefs {
      */
     static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), false); }
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
+    /** Game settings › Speed › Eco Power Mode (~5W) (DM_VK_ECO_MODE, live in-game): unlocks KGSL GPU floor to adaptive governor, parks Prime CPU cores & relaxes ADPF.
+     *  Defaults ON when the game's resolution preset is "eco" (540p), OFF otherwise unless explicitly toggled. */
+    static boolean ecoMode(Context c, String titleId) {
+        return of(c).getBoolean(gameKey("eco_mode", titleId), "eco".equals(resolutionChoice(c, titleId)));
+    }
+    static void ecoMode(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("eco_mode", titleId), on).commit(); }
+    static boolean ownEcoMode(Context c, String titleId) { return of(c).contains(gameKey("eco_mode", titleId)); }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }

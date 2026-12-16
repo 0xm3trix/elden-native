@@ -29,6 +29,8 @@
 #include <time.h>
 
 __attribute__((weak)) void dm_guest_frame_tick(void) {}
+__attribute__((weak)) int nxhost_fps_limit_get(void);   // hle_fpslock.c: host frame cap (0 = none)
+__attribute__((weak)) int dm_fps_cap_get(void);         // hle_fpslock.c: active engine or host frame cap (0 = none)
 
 // ---------- The window ----------
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER;
@@ -209,6 +211,8 @@ static int present_scale(void) {   // a PS_ value, or -1: unset (or not one of t
 static int fsr_wanted(void) { int ps = present_scale(); return ps < 0 ? VKA_ENV("DM_VK_FSR", 0) != 0 : ps == PS_FSR1; }
 static int nearest_wanted(void) { int ps = present_scale(); return ps < 0 ? VKA_ENV("DM_VK_PRESENT_NEAREST", 0) != 0 : ps == PS_NEAREST; }
 static int one_pass_wanted(void) { int ps = present_scale(); return ps == PS_BICUBIC || ps == PS_SGSR1 ? ps : -1; }   // scale_copy's scaler, or -1
+// Standalone post-present AMD RCAS sharpening (DM_VK_PRESENT_SHARP: 0 = off, 1..100 = strength %), works at any resolution (upscale, native 1:1, or downscale)
+static int present_sharp_pct(void) { int s = VKA_ENV("DM_VK_PRESENT_SHARP", 0); return s < 0 ? 0 : s > 100 ? 100 : s; }
 
 // The letterboxed picture [dx, dx + dw) x [dy, dy + dh) of the display (what the user sees, g_ext turned back by g_pre) from the texture's crop, drawn into swapchain image idx
 // turned by g_pre: the preTransform is the turn applied to the content before presentation, so ROTATE_90 draws the picture a quarter turn clockwise, and the display's
@@ -335,7 +339,7 @@ static int fsr_mid(unsigned k, uint32_t w, uint32_t h) {
     if (g_fsr.mid[k] && g_fsr.mw[k] == w && g_fsr.mh[k] == h) return 1;
     fsr_free(k);
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &g_fsr.mid[k]);
     VkMemoryRequirements mr = {0}; if (!r) vk.vkGetImageMemoryRequirements(V.dev, g_fsr.mid[k], &mr);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
@@ -367,7 +371,7 @@ static int fsr_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
     for (int i = 0; i < 16; i++) pc[i] = fsr_bits(easu[i]);
     // Sharpening off (DM_VK_FSR_SHARP below 0) and no turn: EASU draws straight into the letterbox of the swapchain image, no intermediate image and no RCAS pass. Its fragment
     // coordinates then start at the letterbox corner, so the constants' offsets move by (dx, dy) in output pixels
-    if (VKA_ENVF("DM_VK_FSR_SHARP", 0.25) < 0 && g_fsr.easu_sc && (g_pre == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR || !g_pre)) {
+    if (!present_sharp_pct() && VKA_ENVF("DM_VK_FSR_SHARP", 0.25) < 0 && g_fsr.easu_sc && (g_pre == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR || !g_pre)) {
         float e2 = easu[2] - dx * easu[0], e3 = easu[3] - dy * easu[1]; pc[2] = fsr_bits(e2); pc[3] = fsr_bits(e3);
         VkViewport vd = {(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; VkRect2D sd = {{0, 0}, g_ext};
         vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -409,14 +413,56 @@ static int fsr_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
     default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; memcpy(m, (int[6]){1, 0, 0, 1, -dx, -dy}, sizeof m); break;
     }
     memset(pc, 0, sizeof pc);
-    { float st = (float)VKA_ENVF("DM_VK_FSR_SHARP", 0.25);   // below 0: no sharpening at all (RCAS's strength 0 leaves every pixel as EASU made it; the pass still places and turns it)
-      pc[0] = fsr_bits(st < 0 ? 0.0f : exp2f(-st)); }
+    { int ps = present_sharp_pct();
+      if (ps > 0) pc[0] = fsr_bits((float)ps / 100.0f);
+      else { float st = (float)VKA_ENVF("DM_VK_FSR_SHARP", 0.25);   // below 0: no sharpening at all (RCAS's strength 0 leaves every pixel as EASU made it; the pass still places and turns it)
+             pc[0] = fsr_bits(st < 0 ? 0.0f : exp2f(-st)); } }
     memcpy(&pc[4], m, sizeof m);
     sc = (VkRect2D){{0, 0}, g_ext};
     vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     ca = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.color = {{0, 0, 0, 1}}}};   // the bars
     ri.renderArea = sc;
+    vk.vkCmdBeginRendering(cb, &ri);
+    rk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_fsr.rcas);
+    rk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_fsr.lay, 0, 1, &g_fsr.set[k][1], 0, NULL);
+    rk.vkCmdPushConstants(cb, g_fsr.lay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
+    rk.vkCmdSetViewport(cb, 0, 1, &v);
+    rk.vkCmdSetScissor(cb, 0, 1, &sc);
+    rk.vkCmdDraw(cb, 3, 1, 0, 0);
+    vk.vkCmdEndRendering(cb);
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    return 1;
+}
+
+// Standalone RCAS sharpening (DM_VK_PRESENT_SHARP 1..100): blits im [cx,cy,cw,ch] into g_fsr.mid[k] (dw x dh, handling lower-left origin)
+// and runs the existing AMD RCAS fragment shader into swapchain image idx with pre-rotation g_pre. Works at any resolution (1080p, 864p, 720p, downscale).
+static int rcas_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, int cx, int cy, int cw, int ch, int dx, int dy, int dw, int dh, int sharp_pct, int linear) {
+    if (!fsr_ready(g_swap_fmt) || !fsr_mid(k, (uint32_t)dw, (uint32_t)dh)) return 0;
+    vka_barrier(cb);   // replay writes to window texture
+    vka_img_barrier(cb, g_fsr.mid[k], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    int y0 = cy, y1 = cy + ch; if (vka_origin_ll()) { y0 = cy + ch; y1 = cy; }
+    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, y0, 0}, {cx + cw, y1, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {dw, dh, 1}}};
+    vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, g_fsr.mid[k], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bl, linear && !nearest_wanted() ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+    vka_img_barrier(cb, g_fsr.mid[k], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VkDescriptorImageInfo ii = {g_fsr.samp, g_fsr.view[k], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_fsr.set[k][1], .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vk.vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
+    int W = (int)g_ext.width, H = (int)g_ext.height, m[6]; VkViewport v;
+    switch (g_pre) {
+    case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:  v = (VkViewport){(float)(W - dy - dh), (float)dx, (float)dh, (float)dw, 0, 1}; memcpy(m, (int[6]){0, -1, 1, 0, -dx, W - 1 - dy}, sizeof m); break;
+    case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: v = (VkViewport){(float)dy, (float)(H - dx - dw), (float)dh, (float)dw, 0, 1}; memcpy(m, (int[6]){0, 1, -1, 0, H - 1 - dx, -dy}, sizeof m); break;
+    case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: v = (VkViewport){(float)(W - dx - dw), (float)(H - dy - dh), (float)dw, (float)dh, 0, 1}; memcpy(m, (int[6]){-1, 0, 0, -1, W - 1 - dx, H - 1 - dy}, sizeof m); break;
+    default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; memcpy(m, (int[6]){1, 0, 0, 1, -dx, -dy}, sizeof m); break;
+    }
+    uint32_t pc[16] = {0};
+    pc[0] = fsr_bits((float)sharp_pct / 100.0f);
+    memcpy(&pc[4], m, sizeof m);
+    VkRect2D sc = {{0, 0}, g_ext};
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.color = {{0, 0, 0, 1}}}};
+    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = sc, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
     vk.vkCmdBeginRendering(cb, &ri);
     rk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_fsr.rcas);
     rk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_fsr.lay, 0, 1, &g_fsr.set[k][1], 0, NULL);
@@ -801,8 +847,12 @@ static void frame_rate(double period) {
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    int r = set_rate ? set_rate(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
-    VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
+    // For rates that divide 120 Hz evenly but not 60 Hz (40 fps = 3 refreshes at 120 Hz), request 120 Hz from SurfaceFlinger so Android 15
+    // keeps the 120 Hz panel active instead of falling back to 60 Hz under thermal load; display timing still paces each frame to 1/fps.
+    float win_fps = (fps > 0 && (60 % fps) != 0 && (120 % fps) == 0) ? 120.0f : (float)fps;
+    int r = set_rate ? set_rate(g_win, win_fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
+    if (win_fps != (float)fps) VLOG("window frame rate %d fps (panel hint %.0f Hz)%s", fps, win_fps, r ? " (not taken)" : "");
+    else VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
@@ -877,7 +927,7 @@ static int present_one(const pq_item *it) {
     for (VkResult w; !vka_hung() && (w = vk.vkWaitForFences(V.dev, 1, &g_fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}
     if (vka_hung()) { VRED_ONCE("GPU hang: nothing more is presented"); vka_tex_drop(im); return 0; }
     if (g_fr[k].held) { vka_tex_drop(g_fr[k].held); g_fr[k].held = NULL; }
-    if (g_fsr.mid[k] && !fsr_wanted()) fsr_free(k);   // FSR switched off live: frame k's fence is signalled, so its intermediate image is no longer read
+    if (g_fsr.mid[k] && !fsr_wanted() && !present_sharp_pct()) fsr_free(k);   // FSR and sharpening off live: frame k's fence is signalled, so its intermediate image is no longer read
     uint32_t idx; uint64_t t0 = now_ns();
     VkResult r = vk.vkAcquireNextImageKHR(V.dev, g_swap, 1000000000ull, g_fr[k].acq, VK_NULL_HANDLE, &idx);
     g_drawable_ns += now_ns() - t0;
@@ -930,9 +980,13 @@ static int present_one(const pq_item *it) {
         else VRED_ONCE("FSR: swapchain image %u has no attachment view: blitted", idx);
         fsr = 0;
     }
-    if (fsr && one >= 0 && scale_copy(cb, k, idx, im, one, cx, cy, cw, ch, dx, dy, dw, dh)) {
+    int sharp_pct = present_sharp_pct();
+    if (fsr && one >= 0 && !sharp_pct && scale_copy(cb, k, idx, im, one, cx, cy, cw, ch, dx, dy, dw, dh)) {
         blit = -1;
     } else if (fsr && one < 0 && fsr_ready(g_swap_fmt) && fsr_mid(k, (uint32_t)dw, (uint32_t)dh) && fsr_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh)) {
+        blit = -1;
+    } else if (sharp_pct > 0 && blit > 0 && !vka_swap_rb() && !ownfmt && g_sview[idx]
+               && rcas_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh, sharp_pct, !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))) {
         blit = -1;
     } else if (rot_rotates(g_pre) || vka_swap_rb() || (ownfmt && g_sview[idx])) {
         int ok = im && im->inited && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->f.kind == 0 && im->samples == 1 && (im->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && g_sview[idx];
@@ -963,12 +1017,27 @@ static int present_one(const pq_item *it) {
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = it->fence ? 2 : 1, .pWaitSemaphores = ws, .pWaitDstStageMask = st,
                        .commandBufferCount = 1, .pCommandBuffers = &cb, .signalSemaphoreCount = 1, .pSignalSemaphores = &g_sdone[idx]};
     if (!it->fence) ti.waitSemaphoreValueCount = 1;
-    frame_rate(it->period); refresh_poll();
+    double eff_period = it->period, hint_period = it->period;
+    {
+        int lim = (&dm_fps_cap_get) ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
+        // Only override display-timing hold for non-60Hz-divisor caps (e.g. 40/45 fps on 120 Hz):
+        // at 30 fps on a ~60.56 Hz panel, hle_fpslock.c already paces at 33.33 ms and a 33.33 ms display-timing hold
+        // drifts against 2x16.51 ms = 33.02 ms, causing periodic ~49.5 ms 3-vsync hitches.
+        if (lim > 0 && (60 % lim) != 0 && 1.0 / (double)lim > eff_period) eff_period = 1.0 / (double)lim;
+        // Always pass the active frame cap to ANativeWindow_setFrameRate so 30 fps lets a 120 Hz OLED drop to 60 Hz.
+        if (lim > 0 && 1.0 / (double)lim > hint_period) hint_period = 1.0 / (double)lim;
+    }
+    frame_rate(hint_period); refresh_poll();
     // The frame done on the GPU before the queue lock is taken: a submission that waits for a timeline value still pending can block inside vkQueueSubmit until it is
     // signalled (Turnip on KGSL emulates timeline semaphores: 25-35 ms a frame with the lock held, so every replay submission behind it waited; Ocarina of Time's note).
-    // The copy cannot start before the frame ends anyway; only a value already handed to the queue is waited for here (a later one is handled under the lock below)
-    // Test switch DM_VK_PRESENT_PREWAIT=0: no wait here (as before), for A/B runs
-    if (it->fence && !vka_hung() && VKA_ENV("DM_VK_PRESENT_PREWAIT", 1) && it->fence <= __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE)) {
+    // The copy cannot start before the frame ends anyway; only a value already handed to the queue is waited for here (a later one is handled under the lock below).
+    // On Elden Ring (20-23 submits/frame, ~27 ms GPU on Adreno 830), pre-waiting in present_one stalls g_pq_done and the present blit until after GPU end, breaking
+    // pipelining and causing 50-60 ms combat oscillations (p95 42-51 ms vs 33.4 ms with PREWAIT=0). Default to 0 for Elden Ring on Turnip; still live-tunable via ctl.txt.
+    int prewait_def = 1;
+#if defined(DM_GAME_ID)
+    if (V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000")) prewait_def = 0;
+#endif
+    if (it->fence && !vka_hung() && VKA_ENV("DM_VK_PRESENT_PREWAIT", prewait_def) && it->fence <= __atomic_load_n(&V.tl_queued, __ATOMIC_ACQUIRE)) {
         VkResult vka_tl_wait(VkSemaphore s, uint64_t v, uint64_t timeout_ns); vka_tl_wait(V.tl, it->fence, vka_hang_ns());   // a timeout: the submission below waits as before, and the hang handling sees it
     }
     // No gate pending when the copy goes to the queue (vka_dev.c vka_gate_drain): on Turnip the driver would hold the copy back behind the gated work while Android
@@ -1002,7 +1071,9 @@ static int present_one(const pq_item *it) {
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
         // it could be past already when presented (a wait of up to the gate's 30 ms on Turnip), and a failed submission advanced the next frame's time
-        uint64_t want = 0, period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
+        double base_p = it->hold > 0 ? it->hold : it->period;
+        if (!g_fg_on && eff_period > base_p) base_p = eff_period;
+        uint64_t want = 0, period = (uint64_t)(base_p * 1e9);
         // With frame generation every image gets a time too, at least one refresh after the one before: a game frame and its generated frames are handed over back to back,
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)

@@ -18,6 +18,19 @@ shader_groups	/shader/=shader
 shader_note	ELDEN RING Tarnished Edition experimental shader archive scan
 shader_versions	v131072
 mem_used	0x5600000
-# Use the host's adjustable presentation limiter without changing resolution or game code.
+# Engine-native CSFlipper frame rate control (hle_fpslock.c): 60 / 45 / 40 / 30 / 20 fps at 1.0x speed.
 fps_limit	60
-fps_limit_present	1
+# Built-in verified Atmosphère gameplay cheat suite (God Mode, Infinite HP/FP/Stamina, Flasks, Runes, One-Hit Kill).
+cheats	cheats/AE47A0F46AFA8322.txt
+# Quality (1080p Console), Balanced (864p Handheld), Performance (true 720p Handheld), and Eco (true 540p Handheld via loader.c er_handheld_res_apply for ~5W 30 FPS play).
+graphics_scale	1920x1080	1	console
+graphics_scale	1536x864	0	handheld
+graphics_scale	1280x720	0	handheld
+graphics_scale	960x540	0	handheld
+res_preset	quality	1920x1080	default	Quality (1080p · 30 FPS)
+res_preset	balanced	1536x864	default	Balanced (864p · 35 FPS)
+res_preset	performance	1280x720	default	Performance (720p · 40 FPS)
+res_preset	eco	960x540	default	Eco (540p · 30 FPS · ~5W)
+# Adreno 830 (0x5143 / 0x44050000): prefer Turnip over Qualcomm V@0800.72 (gameplay fog bug) and sensible handheld defaults.
+recommend	driver.id=8,gpu.vendor=0x5143,gpu.device=0x44050000	driver=18
+recommend	gpu.vendor=0x5143,gpu.device=0x44050000	res_preset=performance	upscaler=sgsr1	fps_cap=40

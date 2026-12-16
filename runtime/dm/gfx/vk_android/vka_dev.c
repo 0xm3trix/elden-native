@@ -1189,6 +1189,17 @@ static int floor_auto(int top, uint64_t f) {
     g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
     return cur;
 }
+int vka_eco_mode(void) {
+    int e = VKA_ENV("DM_VK_ECO_MODE", -1);
+    if (e >= 0) return e != 0;
+    static int auto_eco = -1;
+    if (auto_eco < 0) {
+        const char *gs = getenv("DM_GRAPHICS_SIZE");
+        unsigned w = 0, h = 0;
+        auto_eco = (gs && sscanf(gs, "%ux%u", &w, &h) == 2 && h > 0 && h <= 540) ? 1 : 0;
+    }
+    return auto_eco;
+}
 void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at each floor step since the last call
     uint64_t t = 0; for (int i = 0; i < 5; i++) t += g_floor_frames[i];
     if (!t) { if (n) b[0] = 0; return; }
@@ -1389,8 +1400,8 @@ static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s <
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
 // the game could run at. Before 2026-11-05 there was no floor at all there: on Turnip DKB stayed at 20 fps with 33-36 ms of GPU time a frame, as the system driver did with
 // DM_VK_GPU_FLOOR=0. It has no level: DM_VK_GPU_FLOOR > 0 turns it on, 0 off, as does DM_VK_GPU_FLOOR_ADPF=0 (live); DM_VK_ADPF_SPAN set explicitly decides the reports. On the Adreno 840 with Turnip it did not raise the GPU clock (282-646 MHz, mean 380; 2026-11-05)
-int vka_floor_adpf(void) { return !V.perf_hint && !g_kg_n && floor_top() > 0 && VKA_ENV("DM_VK_GPU_FLOOR_ADPF", 1); }
-int vka_floor_on(void) { return floor_top() > 0 && (V.perf_hint || g_kg_n || vka_floor_adpf()); }   // any GPU clock floor (vka_perf.c: with DM_VK_ADPF_SPAN_ANY=1 the ADPF reports then aim at the shortest period)
+int vka_floor_adpf(void) { return !vka_eco_mode() && !V.perf_hint && !g_kg_n && floor_top() > 0 && VKA_ENV("DM_VK_GPU_FLOOR_ADPF", 1); }
+int vka_floor_on(void) { return !vka_eco_mode() && floor_top() > 0 && (V.perf_hint || g_kg_n || vka_floor_adpf()); }   // any GPU clock floor (vka_perf.c: with DM_VK_ADPF_SPAN_ANY=1 the ADPF reports then aim at the shortest period)
 int vka_floor_tail_add(void) { if (floor_mode() != 2) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
 void vka_floor_commit(int counted) { if (counted) floor_set_(floor_top(), 1, 0); }   // before that submission is handed to the queue
 void vka_floor_done(int counted) {     // the completion thread, that submission done
@@ -1402,10 +1413,36 @@ void vka_gpu_floor(void) {
     int mode = floor_mode(); if (mode < 0 || mode == 2) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
     uint64_t vka_frame(void);
+    int vka_thermal_status(void);
     uint64_t f = vka_frame();
-    if (mode == 1) s = floor_auto(s, f);
+    int eco = vka_eco_mode();
+    static int was_eco = -1, th_guard = 0; static uint64_t th_cool_f;
+    int eco_changed = (was_eco >= 0 && eco != was_eco);
+    was_eco = eco;
+    int th_changed = 0;
+    if (!eco && VKA_ENV("DM_VK_THERMAL_GUARD", 1) != 0) {
+        int th = vka_thermal_status();
+        if (!th_guard && th >= 3) {
+            th_guard = 1; th_cool_f = 0; th_changed = 1;
+            VLOG("Thermal guard ON (thermal %d): releasing KGSL GPU clock pin to DCVS to reduce heat (DM_VK_THERMAL_GUARD)", th);
+        } else if (th_guard && th >= 0 && th <= 2) {
+            if (!th_cool_f) th_cool_f = f;
+            if (th <= 1 || f >= th_cool_f + 300) {
+                th_guard = 0; th_cool_f = 0; th_changed = 1;
+                VLOG("Thermal guard OFF (thermal %d): restoring KGSL GPU clock floor", th);
+            }
+        } else if (th_guard && th >= 3) {
+            th_cool_f = 0;
+        }
+    } else if (th_guard) {
+        th_guard = 0; th_cool_f = 0; th_changed = 1;
+    }
+    // Eco Mode (~5W) or Thermal Guard (thermal >= 3): leave KGSL at 0 % (pure kernel DCVS governor).
+    // On host-DCVS Adreno 830 any floor > 0 pins 1100 MHz; pure DCVS scales smoothly and cuts heat immediately.
+    if (eco || th_guard) s = 0;
+    else if (mode == 1) s = floor_auto(s, f);
     static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
-    int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
+    int again = eco_changed || th_changed || (!V.perf_hint && (f >= sent_f + 30 || f < sent_f));
     if (again) sent_f = f;
     floor_set_(s, 0, again);
 }
