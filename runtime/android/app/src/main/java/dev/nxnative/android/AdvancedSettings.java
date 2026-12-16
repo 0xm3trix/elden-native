@@ -57,6 +57,8 @@ final class AdvancedSettings {
 
     static void set(Context c, String name, String titleId, String value) {
         SharedPreferences.Editor e = Prefs.of(c).edit();
+        // Auto also clears a legacy launcher-wide override for this switch.
+        if (value == null && EldenResolution.supports(titleId)) e.remove(key(name, null));
         if (value == null) e.remove(key(name, titleId)); else e.putString(key(name, titleId), value);
         e.commit();
     }
@@ -67,7 +69,7 @@ final class AdvancedSettings {
         SharedPreferences.Editor e = p.edit();
         for (String k : new ArrayList<>(p.getAll().keySet())) {
             if (!k.startsWith(PREFIX)) continue;
-            if (titleId == null || k.endsWith("@" + titleId)) e.remove(k);
+            if (titleId == null || k.endsWith("@" + titleId) || (EldenResolution.supports(titleId) && !k.contains("@"))) e.remove(k);
         }
         e.commit();
     }

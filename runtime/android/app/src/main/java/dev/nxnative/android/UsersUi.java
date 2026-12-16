@@ -184,7 +184,7 @@ final class UsersUi {
             FrameLayout holder = new FrameLayout(a);
             FrameLayout f = face(a, u.uid, Users.avatar(a, u.uid), 96, on);
             f.setContentDescription(u.name);
-            f.setOnClickListener(v -> { Users.setDefault(a, u.uid); a.userChanged(); a.rebuildUsers(); });
+            f.setOnClickListener(v -> { Users.setDefault(a, u.uid); a.rebuildUsers(); });
             holder.addView(f, new FrameLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
             ImageView pen = new ImageView(a);   // the pencil: this player's page
             pen.setImageDrawable(Ui.icon(a, R.drawable.ic_edit, R.color.bn_on_banana));
@@ -230,7 +230,6 @@ final class UsersUi {
                 Users.User u = Users.add(a, Tx.s(R.string.settings_new_player));
                 if (u == null) return;
                 Users.setAvatar(a, u.uid, Math.floorMod(l.size(), Users.AVATARS));
-                a.userChanged();
                 a.usersEdit(u.uid);
             });
             cell.addView(plus, new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
@@ -284,7 +283,7 @@ final class UsersUi {
             int idx = i;
             FrameLayout c = face(a, null, i, 60, !own && i == mine);
             c.setContentDescription(EMOJI[i]);
-            c.setOnClickListener(v -> { commitName(a); removePhoto(a, user.uid); Users.setAvatar(a, user.uid, idx); a.userChanged(); a.rebuildUsers(); });
+            c.setOnClickListener(v -> { commitName(a); removePhoto(a, user.uid); Users.setAvatar(a, user.uid, idx); a.rebuildUsers(); });
             GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
             gp.setMargins(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4));
             grid.addView(c, gp);
@@ -295,7 +294,7 @@ final class UsersUi {
             commitName(a);
             a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_PHOTO);
         }).value(Tx.s(R.string.settings_from_your_photos)).chevron(a).view);
-        if (own) list.addView(new Ui.Setting(a, "🔄", Tx.s(R.string.settings_use_an_icon_instead), v -> { removePhoto(a, user.uid); a.userChanged(); a.rebuildUsers(); }).chevron(a).view);
+        if (own) list.addView(new Ui.Setting(a, "🔄", Tx.s(R.string.settings_use_an_icon_instead), v -> { removePhoto(a, user.uid); a.rebuildUsers(); }).chevron(a).view);
         // Its ID: the name and the picture are labels, the saves follow the ID
         LinearLayout ids = Ui.add(content, Ui.listCard(a), 12);
         ids.addView(new Ui.Setting(a, "🆔", Tx.s(R.string.settings_player_id), null).value(user.uid.substring(0, 8) + "…").view);
@@ -304,7 +303,7 @@ final class UsersUi {
         Ui.add(content, note, 6);
         if (!user.uid.equals(Users.FIRST)) {   // the first player is the host's own: it stays
             android.widget.Button rm = Ui.button(a, Tx.s(R.string.common_remove), Ui.Kind.SOFT, v -> Ui.confirmDanger(a, Tx.s(R.string.settings_remove_user_question, user.name),
-                    Tx.s(R.string.settings_remove_user_message, user.uid.substring(0, 8)), Tx.s(R.string.common_remove), () -> { nameField = null; Users.remove(a, user.uid); removePhoto(a, user.uid); a.userChanged(); a.usersBack(); }));
+                    Tx.s(R.string.settings_remove_user_message, user.uid.substring(0, 8)), Tx.s(R.string.common_remove), () -> { nameField = null; Users.remove(a, user.uid); removePhoto(a, user.uid); a.usersBack(); }));
             Ui.add(content, rm, 18, Ui.wrap());
         }
     }

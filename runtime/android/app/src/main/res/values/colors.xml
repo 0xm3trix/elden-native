@@ -3,17 +3,16 @@
     <!-- Elden Native launcher background -->
     <color name="ic_launcher_background">#FF0C191B</color>
 
-    <!-- The launcher's palette (Ui.java, themes.xml): ripe banana on a light grey home, peel brown and the icon's leaf green. values-night has the dark set -->
-    <color name="bn_bg">#FFECECEE</color>            <!-- the screen: light grey, as the Switch 2 home -->
-    <color name="bn_card">#FFFFFFFF</color>          <!-- cards and dialogs -->
-    <color name="bn_card_stroke">#FFDADADF</color>
-    <color name="bn_tint">#FFE3E3E8</color>          <!-- tonal buttons, icon tiles, chips -->
-    <color name="bn_banana">#FFFFD43B</color>        <!-- primary buttons -->
-    <color name="bn_banana_deep">#FFF2B705</color>
-    <color name="bn_on_banana">#FF3B2611</color>     <!-- text on banana yellow (both modes) -->
-    <color name="bn_text">#FF1C1C1E</color>
-    <color name="bn_text_2">#FF66666E</color>
-    <color name="bn_accent">#FF9A6400</color>        <!-- check boxes, switches, dialog buttons: a deep gold that reads on light grey -->
+    <color name="bn_bg">#FFF2F2EB</color>
+    <color name="bn_card">#FFFFFEF8</color>
+    <color name="bn_card_stroke">#FFD6D8CA</color>
+    <color name="bn_tint">#FFE6E9DF</color>
+    <color name="bn_banana">#FFE5C98B</color>
+    <color name="bn_banana_deep">#FFCAA65F</color>
+    <color name="bn_on_banana">#FF241C0E</color>
+    <color name="bn_text">#FF142120</color>
+    <color name="bn_text_2">#FF53635F</color>
+    <color name="bn_accent">#FF805A16</color>
     <color name="bn_leaf">#FF1E5B3A</color>
     <color name="bn_on_leaf">#FFFFFFFF</color>
     <color name="bn_danger">#FFB83A12</color>

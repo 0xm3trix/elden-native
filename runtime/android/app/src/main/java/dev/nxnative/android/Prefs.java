@@ -22,10 +22,7 @@ final class Prefs {
      * ("hotfix_updates", 0.3.42 to 0.3.45: on = Hotfix, off = Stable) when it was ever written, else UpdateCheck.DEFAULT_CHANNEL (UpdateCheck.channel). Read
      * on every check, nothing is migrated at start. A choice writes both keys, so an older app installed later (a rollback) keeps the player's choice too.
      */
-    static String updateChannel(Context c) {
-        SharedPreferences p = of(c);
-        return UpdateCheck.channel(p.getString("update_channel", null), p.contains("hotfix_updates") ? p.getBoolean("hotfix_updates", true) : null);
-    }
+    static String updateChannel(Context c) { return UpdateCheck.STABLE; }
     static void updateChannel(Context c, String channel) {
         of(c).edit().putString("update_channel", channel).putBoolean("hotfix_updates", !UpdateCheck.skipsHotfix(channel)).commit();
     }
@@ -52,7 +49,7 @@ final class Prefs {
     static String gameNames(Context c) { return of(c).getString("game_names", ""); }
     static void gameNames(Context c, String v) { of(c).edit().putString("game_names", v).commit(); }
     /** Home's layout (HomeLayout): 0 the sideways row of tiles (default), 1 a grid with the names, 2 a list */
-    static int homeLayout(Context c) { return of(c).getInt("home_layout", 0); }
+    static int homeLayout(Context c) { return of(c).getInt("home_layout", HomeLayout.TITLE); }
     static void homeLayout(Context c, int v) { of(c).edit().putInt("home_layout", v).commit(); }
 
     /** The bananas popped on the launcher's background (BananaBackgroundView), all time; shown in Settings › About */
@@ -441,7 +438,7 @@ final class Prefs {
      * Tester rows (Settings › Help › Tester settings, off by default): the launcher rows that only testers need. For a game with Resolution presets they are the Advanced choice with
      * its Window and 3D scene rows, the Upscaler and the Dynamic resolution slider (simpleRes); a player sees Resolution's presets alone. What is stored keeps applying either way
      */
-    static boolean testerRows(Context c) { return of(c).getBoolean("tester_rows", false); }
+    static boolean testerRows(Context c) { return !BuildConfig.NX_PLAY && of(c).getBoolean("tester_rows", false); }
     static void testerRows(Context c, boolean on) { of(c).edit().putBoolean("tester_rows", on).commit(); }
     /** Whether a game shows the simple Resolution only: its profile has Resolution presets and the tester rows are off */
     static boolean simpleRes(Context c, String titleId) { return !testerRows(c) && !ResPresets.presets(Profile.of(titleId)).isEmpty(); }

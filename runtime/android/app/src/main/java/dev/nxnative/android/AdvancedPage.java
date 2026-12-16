@@ -40,7 +40,7 @@ final class AdvancedPage {
                 "Reset all", () -> { AdvancedSettings.resetAll(a, titleId); fill[0].run(); }));
         content.addView(Ui.header(a, Ui.back(a, v -> back.run()), "Advanced", name, reset));
         Ui.add(content, Ui.small(a, titleId == null ? "Every switch starts at Auto: nothing is written and the app decides. A change applies at the next start; a line in env.txt or Extra environment wins."
-                : "For " + name + " only; these win over Settings > Advanced. Auto writes nothing. A change applies at the next start."), 6);
+                : "Changes take effect the next time you launch " + name + "."), 6);
         EditText q = new EditText(a);
         q.setHint("Search a name, a symptom or DM_...");
         q.setTextSize(15);
@@ -132,7 +132,6 @@ final class AdvancedPage {
     private static View row(MainActivity a, AdvancedTable.Row r, String titleId) {
         List<String[]> chips = chipsOf(r);
         if (chips == null) return tapRow(a, r, titleId);
-        String glob = titleId == null ? null : AdvancedSettings.own(a, r.name, null);
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 6));
@@ -147,7 +146,7 @@ final class AdvancedPage {
         }
         box.addView(t, Ui.fill());
         if (!r.tryIf.isEmpty()) box.addView(Ui.small(a, "Try this if " + r.tryIf + "."), Ui.fill());
-        box.addView(Ui.small(a, "Auto: " + r.deflt + (glob != null ? ". Settings: " + r.optionLabel(glob) + "." : ".")), Ui.fill());
+        box.addView(Ui.small(a, "Auto: " + r.deflt + "."), Ui.fill());
         if (r.experimental() && !r.warn.isEmpty()) {
             TextView w = Ui.small(a, r.warn);
             w.setTextColor(Ui.col(a, R.color.bn_danger));
@@ -166,12 +165,12 @@ final class AdvancedPage {
             c.setFocusable(true);
             c.setOnClickListener(v -> {
                 AdvancedSettings.set(a, r.name, titleId, value.isEmpty() ? null : value);
-                style(a, cells, chips, AdvancedSettings.own(a, r.name, titleId));
+                style(a, cells, chips, AdvancedSettings.effective(a, r.name, titleId));
             });
             flow.addView(c);
             cells[i] = c;
         }
-        style(a, cells, chips, AdvancedSettings.own(a, r.name, titleId));
+        style(a, cells, chips, AdvancedSettings.effective(a, r.name, titleId));
         return box;
     }
 
@@ -216,9 +215,9 @@ final class AdvancedPage {
 
     /** A row that opens a dialog (a number without presets, a developer row's text), or says where a launcher control is (an owned row; shown to developers) */
     private static View tapRow(MainActivity a, AdvancedTable.Row r, String titleId) {
-        String own = AdvancedSettings.own(a, r.name, titleId), glob = titleId == null ? null : AdvancedSettings.own(a, r.name, null);
-        Ui.Setting s = new Ui.Setting(a, r.developer() ? "🛠" : "⚙", r.developer() ? r.name : r.title(), null);
-        String shown = own != null ? r.optionLabel(own) : glob != null ? r.optionLabel(glob) + " (from Settings)" : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt);
+        String own = AdvancedSettings.effective(a, r.name, titleId);
+        Ui.Setting s = new Ui.Setting(a, r.developer() ? R.drawable.ic_build : R.drawable.ic_tune, r.developer() ? r.name : r.title(), null);
+        String shown = own != null ? r.optionLabel(own) : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt);
         if (r.owned()) {
             s.value("Set in " + r.owner + ".");
             s.view.setOnClickListener(v -> new PadFocus.Builder(a).setTitle(r.title()).setMessage("This one has its own control: " + r.owner + ".").setPositiveButton(android.R.string.ok, null).show());
@@ -235,7 +234,7 @@ final class AdvancedPage {
     }
 
     private static void edit(MainActivity a, AdvancedTable.Row r, String titleId, Ui.Setting s) {
-        String cur = AdvancedSettings.own(a, r.name, titleId);
+        String cur = AdvancedSettings.effective(a, r.name, titleId);
         EditText t = new EditText(a);
         t.setSingleLine(true);
         double[] range = r.range();
@@ -248,7 +247,7 @@ final class AdvancedPage {
         Ui.add(box, Ui.small(a, hint), 4);
         Ui.add(box, t, 8);
         Runnable after = () -> {
-            String own = AdvancedSettings.own(a, r.name, titleId);
+            String own = AdvancedSettings.effective(a, r.name, titleId);
             s.value(own != null ? r.optionLabel(own) : "Auto" + (r.deflt.isEmpty() ? "" : ": " + r.deflt));
             s.tag(a, own != null ? "Changed" : null, false);
         };

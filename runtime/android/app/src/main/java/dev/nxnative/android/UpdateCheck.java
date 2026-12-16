@@ -52,7 +52,9 @@ final class UpdateCheck {
     }
 
     static final String REPO = "moceure/BananaNative";
-    static final Source ELDEN = github("0xm3trix/elden-native");
+    static final String PROJECT = "0xm3trix/elden-native";
+    static final String PROJECT_URL = "https://" + GITHUB_HOST + "/" + PROJECT;
+    static final Source ELDEN = github(PROJECT);
 
     /**
      * Every source the release app asks, in order. The same release is published on each; all are asked and the highest version wins, so a source that is down

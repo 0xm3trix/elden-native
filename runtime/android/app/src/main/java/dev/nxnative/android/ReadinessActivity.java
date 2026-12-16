@@ -67,7 +67,7 @@ public final class ReadinessActivity extends Activity {
         frame.setBackgroundColor(Ui.col(this, R.color.bn_bg));
         setContentView(frame);
         LinearLayout content = Ui.page(this, frame, 640);   // the same gutter, width and header as the launcher's pages
-        content.addView(Ui.header(this, Ui.back(this, v -> leave()), Tx.s(R.string.ready_readiness_check), null));
+        content.addView(Ui.header(this, Ui.back(this, v -> leave()), Tx.s(R.string.er_compatibility), null));
         // The verdict: a mark, one line, the counts; then Run again and the report. Each check below shows its details on a tap (failures and warnings open)
         LinearLayout top = Ui.add(content, Ui.card(this), 16);
         LinearLayout vr = Ui.row(this);
@@ -114,7 +114,7 @@ public final class ReadinessActivity extends Activity {
         setMark(-1);
         Context app = getApplicationContext();
         new Thread(() -> {
-            GpuDriver.Info d = GpuDriver.selected(app);
+            GpuDriver.Info d = GpuDriver.selected(app, EldenResolution.TITLE_ID);
             String drv = d == null ? "" : d.dir.getPath();
             if (vulkan == null || !vulkan.startsWith("unchecked=")) {
                 if (probedDriver == null || probedDriver.equals(drv)) {
@@ -149,7 +149,7 @@ public final class ReadinessActivity extends Activity {
         Result r = new Result();
         Map<String, String> f = Readiness.merge(vulkan, ramGib(c), Build.VERSION.SDK_INT);
         List<Readiness.Check> phone = phoneChecks(c);
-        GpuDriver.Info d = GpuDriver.selected(c);
+        GpuDriver.Info d = GpuDriver.selected(c, EldenResolution.TITLE_ID);
         List<Readiness.Check> gpu = new ArrayList<>();
         gpu.add(new Readiness.Check(Tx.s(R.string.ready_gpu_and_driver), stale ? Readiness.Status.WARNING : f.containsKey("gpu.name") ? Readiness.Status.INFO : f.containsKey("error") ? Readiness.Status.FAIL : Readiness.Status.WARNING, Readiness.gpu(f)
                 + (stale ? Tx.s(R.string.ready_the_gpu_driver_was_changed) : ""), "driver"));

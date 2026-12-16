@@ -216,6 +216,9 @@ public final class UpdateCheckJvmTest {
         eq(HEX, found.sha256, "GitHub digest");
         eq(null, UpdateCheck.pick(elden, UpdateCheck.appVersion("0.12.0")), "equivalent versions");
         eq(null, UpdateCheck.pick(elden, UpdateCheck.appVersion("0.13")), "never downgrade");
+        List<UpdateCheck.Release> next = UpdateCheck.parse(feed.replace("v0.12", "v0.20"), UpdateCheck.ELDEN);
+        eq("0.20", UpdateCheck.pick(next, UpdateCheck.appVersion("0.14"), false, UpdateCheck.STABLE).label(), "0.14 finds 0.20 on stable");
+        eq(null, UpdateCheck.pick(next, UpdateCheck.appVersion("0.20")), "0.20 is current");
         eq(null, UpdateCheck.pick(UpdateCheck.parse(feed.replace("sha256:", "unknown:"), UpdateCheck.ELDEN),
                 UpdateCheck.appVersion("0.11")), "standalone needs a SHA-256 digest");
         eq(null, v(UpdateCheck.tagVersion("nightly")), "name");

@@ -32,6 +32,7 @@ final class GpuGl {
         Context app = c.getApplicationContext();
         new Thread(() -> {
             query();
+            GpuDriver.rememberGpu(app, name());
             Prefs.rememberGlFacts(app, Recommend.glFacts(vendor, version));
             done = true;
             android.util.Log.i("nxnative", "GLES: " + vendor + " / " + renderer + " / " + version);

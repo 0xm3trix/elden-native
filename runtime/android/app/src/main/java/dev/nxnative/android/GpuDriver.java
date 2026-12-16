@@ -35,7 +35,7 @@ final class GpuDriver {
 
     /** The driver the picker and the download list mark " (recommended)": the Qualcomm build 891.14 of StevenMXZ/Adreno-Tools-Drivers (release tag v891.14; the best results seen on
      *  Qualcomm GPUs, wiki GPU-Drivers). An installed driver matches by "891.14" in its meta.json name or its folder name (a zip without a name takes the asset's, "v891.14").
-     *  It is only marked: the app never picks a driver by itself, a game's recommend row still decides the default */
+     *  This download recommendation is separate from the bundled Adreno 8xx default */
     static final String RECOMMENDED_VERSION = "891.14", RECOMMENDED_REPO = "StevenMXZ/Adreno-Tools-Drivers", RECOMMENDED_TAG = "v891.14";
     static boolean recommended(Info i) { return i.name.contains(RECOMMENDED_VERSION) || i.dir.getName().contains(RECOMMENDED_VERSION); }
 
@@ -65,7 +65,7 @@ final class GpuDriver {
         }
     }
 
-    // Make the driver available offline once. Keep the system default and respect later removals.
+    // Install once for offline use. Never restore a driver the user removed.
     static void seedBundled(Context c) {
         if (!BuildConfig.NX_TURNIP_V39 || Prefs.of(c).getBoolean(SEEDED, false)) return;
         Context app = c.getApplicationContext();
@@ -75,6 +75,7 @@ final class GpuDriver {
                 try {
                     if (!new File(root(app), DriverZip.safe(BUNDLED)).exists()) installBundled(app);
                     Prefs.of(app).edit().putBoolean(SEEDED, true).apply();
+                    if (c instanceof MainActivity) UI.post(((MainActivity) c)::refreshPerformance);
                 } catch (IOException e) {
                     android.util.Log.w("nxnative", "Could not install bundled Turnip", e);
                 }
@@ -95,15 +96,23 @@ final class GpuDriver {
         return out;
     }
 
-    /** The picked driver, null = the system's (also when the picked one was removed) */
-    static Info selected(Context c) {
-        String s = Prefs.of(c).getString("gpu_driver", "");
-        if (s.isEmpty()) return null;
-        for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
-        return null;
+    // The GLES probe runs in the launcher. Persist its result for the separate game process.
+    private static final String ADRENO_8XX = "turnip_v39_adreno_8xx";
+
+    static void rememberGpu(Context c, String name) {
+        boolean compatible = name != null && name.matches("(?i)Adreno 8[0-9]{2}\\b.*");
+        Prefs.of(c).edit().putBoolean(ADRENO_8XX, compatible).commit();
     }
 
-    static void select(Context c, Info i) { Prefs.of(c).edit().putString("gpu_driver", i == null ? "" : i.dir.getName()).commit(); }   // commit: the game runs in its own process (:game), which reads the file at start
+    private static String defaultDriver(Context c) {
+        if (!BuildConfig.NX_TURNIP_V39 || !Prefs.of(c).getBoolean(ADRENO_8XX, false)) return SYSTEM;
+        return DriverZip.safe(BUNDLED);
+    }
+
+    static void select(Context c, Info i) {
+        choice(c, EldenResolution.TITLE_ID, i == null ? SYSTEM : i.dir.getName());
+        if (c instanceof MainActivity) UI.post(((MainActivity) c)::refreshPerformance);
+    }
 
     /** A game's own pick (its Game settings), stored per title ID: absent = the default above, SYSTEM = the phone's own driver, else a driver's folder name
      *  (":" is never in one, DriverZip.safe()) */
@@ -116,13 +125,13 @@ final class GpuDriver {
         else Prefs.of(c).edit().putString(k, v).commit();
     }
 
-    /** The driver a game starts with: its own pick, else the recommended one for this phone (Prefs.recommendedDriver: only one installed here), else the default; null = the
-     *  system's (also when the picked one was removed) */
+    /** Explicit game and legacy picks win. An absent or removed driver falls back to System. */
     static Info selected(Context c, String titleId) {
         String s = choice(c, titleId);
+        if (s == null) s = Prefs.of(c).getString("gpu_driver", null);
         if (s == null) s = Prefs.recommendedDriver(c, titleId);
-        if (s == null) return selected(c);
-        if (s.equals(SYSTEM)) return null;
+        if (s == null) s = EldenResolution.supports(titleId) ? defaultDriver(c) : SYSTEM;
+        if (s.isEmpty() || s.equals(SYSTEM)) return null;
         for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
         return null;
     }
@@ -204,7 +213,7 @@ final class GpuDriver {
         wait.show();
         new Thread(() -> {
             Info got = null; String fail = null;
-            try { got = job.run(); select(app, got); }
+            try { got = job.run(); select(a, got); }
             catch (Throwable e) { fail = why(e); }   // never let an install end the app (malformed zips throw unchecked exceptions; a huge one may run out of memory)
             final Info i = got; final String f = fail;
             UI.post(() -> {
@@ -232,11 +241,19 @@ final class GpuDriver {
     /** The main screen's "GPU driver…" dialog: System or an installed driver; install from a zip in the app's own folder, picked or downloaded (request = the picker's request code) */
     static void dialog(Activity a, int request) {
         List<Info> inst = installed(a);
-        Info sel = selected(a);
+        Info sel = selected(a, EldenResolution.TITLE_ID);
         List<String> labels = new ArrayList<>();
         labels.add(Tx.s(R.string.game_system_the_phone_s_own));
         int checked = 0;
-        for (int k = 0; k < inst.size(); k++) { labels.add(inst.get(k).label() + (recommended(inst.get(k)) ? " (recommended)" : "")); if (sel != null && inst.get(k).dir.equals(sel.dir)) checked = k + 1; }
+        String preferred = defaultDriver(a);
+        for (int k = 0; k < inst.size(); k++) {
+            Info driver = inst.get(k);
+            boolean isDefault = driver.dir.getName().equals(preferred);
+            String suffix = isDefault ? " (" + Tx.s(R.string.er_default) + ")"
+                    : SYSTEM.equals(preferred) && recommended(driver) ? " (recommended)" : "";
+            labels.add(driver.label() + suffix);
+            if (sel != null && driver.dir.equals(sel.dir)) checked = k + 1;
+        }
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_gpu_driver_takes_effect_at))
                 .setSingleChoiceItems(labels.toArray(new String[0]), checked, (d, w) -> { select(a, w == 0 ? null : inst.get(w - 1)); d.dismiss(); })
                 .setPositiveButton(Tx.s(R.string.game_install), (d, w) -> installDialog(a, request))

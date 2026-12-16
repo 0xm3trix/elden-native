@@ -21,9 +21,15 @@ import android.widget.TextView;
 final class HomeLayout {
     private HomeLayout() {}
 
-    static final int ROW = 0, GRID = 1, LIST = 2;
+    static final int ROW = 0, GRID = 1, LIST = 2, TITLE = 3;
 
-    static int mode(Context c) { return Math.max(ROW, Math.min(LIST, Prefs.homeLayout(c))); }
+    static String[] choices() {
+        String[] names = java.util.Arrays.copyOf(Tx.arr(R.array.arr_home_layout), TITLE + 1);
+        names[TITLE] = Tx.s(R.string.er_title_screen);
+        return names;
+    }
+
+    static int mode(Context c) { return Math.max(ROW, Math.min(TITLE, Prefs.homeLayout(c))); }
 
     /** One game in the grid or the list: takes every touch itself and passes a tap or a long press to its tile (a tile with something to do does it) */
     static final class Item extends LinearLayout {
@@ -42,7 +48,7 @@ final class HomeLayout {
         sv.setVerticalFadingEdgeEnabled(true);
         sv.setFadingEdgeLength(Ui.dp(a, 32));
         gameBox.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        final int gap = Ui.dp(a, 12), bottom = Ui.dp(a, 90);   // room under the last game for the floating Add game button
+        final int gap = Ui.dp(a, 12), bottom = Ui.dp(a, 12);
         if (mode == GRID) {
             GridLayout g = new GridLayout(a);
             g.setColumnCount(2);

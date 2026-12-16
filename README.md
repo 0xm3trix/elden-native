@@ -20,15 +20,13 @@ Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game fi
 2. If prompted, tap **Settings**, enable **Allow from this source**, then go back.
 3. Tap **Install**, then **Open**.
 
-**Seeing a 404?** Sign in to GitHub with an account that has access to this private repository.
-
 ## Add your game
 
 1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
-2. Open **Elden Native**, tap **+**, and choose the option to use a `.nup` file where it is.
+2. Open **Elden Native**, tap **Add game**, and choose the option to use a `.nup` file where it is.
 3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
 4. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume.
-5. When preparation finishes, tap **Play**. The first launch can take longer while the app builds graphics pipelines.
+5. When preparation finishes, tap **Launch Game**. The first launch can take longer while the app builds graphics pipelines.
 
 ## Graphics and performance
 
@@ -39,13 +37,13 @@ Graphics and performance are still being tested and optimized. Frame rates, visu
 **Back up before uninstalling, clearing app storage, or switching phones.** Those actions can leave you without access to your local save.
 
 1. In the game, choose **System → Quit Game** and wait for the title screen.
-2. Return to Elden Native, open the game card, and choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
+2. On the Elden Native home screen, choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
 3. On a new phone, install Elden Native and add the same game. Open **Saves → Import save** and select the ZIP. Back up any existing progress on that phone first.
 
 ## Quick fixes
 
-- **The game file disappeared from the list.** Tap **+** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
-- **Play is unavailable after an update.** Finish shader preparation. Elden Native reuses a complete, compatible shader library.
+- **The game file disappeared from the list.** Tap **Add game** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
+- **Launch Game is unavailable after an update.** Finish shader preparation. Elden Native reuses a complete, compatible shader library.
 - **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
 
 Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). This repository includes the [full runtime source](runtime/). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).

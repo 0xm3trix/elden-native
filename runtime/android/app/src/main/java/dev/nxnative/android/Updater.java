@@ -307,20 +307,18 @@ final class Updater {
         String ch = Prefs.updateChannel(a);
         boolean pv = UpdateCheck.previewApp(version(a));
         new Thread(() -> {
-            UpdateCheck.Update u = null, any = null; String err = null;
+            UpdateCheck.Update u = null; String err = null;
             try {
                 List<List<UpdateCheck.Release>> l = releases(app);
                 u = UpdateCheck.pickAll(l, cur, pv, ch);
-                any = UpdateCheck.STABLE.equals(ch) ? UpdateCheck.pickAll(l, cur, pv, UpdateCheck.HOTFIX) : u;   // on Stable, a newer hotfix, only to name it
                 store(l, cur, pv, ch, u);
             }
             catch (Throwable e) { err = why(e, Tx.s(R.string.settings_the_release_sources)); Log.w(TAG, "update check failed: " + err); }
-            final UpdateCheck.Update got = u, hotfix = any; final String fail = err;
+            final UpdateCheck.Update got = u; final String fail = err;
             UI.post(() -> {
                 if (gone(a)) return;
                 wait.dismiss();
                 if (fail != null) Toast.makeText(a, Tx.s(R.string.settings_update_check_failed, fail), Toast.LENGTH_LONG).show();
-                else if (got == null && hotfix != null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date_on_stable, installed.replaceFirst("^[vV]", ""), hotfix.label()), Toast.LENGTH_LONG).show();
                 else if (got == null) Toast.makeText(a, Tx.s(R.string.settings_up_to_date, installed.replaceFirst("^[vV]", "")), Toast.LENGTH_LONG).show();
                 else popup(a, got);
             });

@@ -68,7 +68,18 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         update();
     }
 
-    private boolean running() { return mode == 0 && wanted && attached && ValueAnimator.areAnimatorsEnabled(); }
+    private boolean title;
+    private Bitmap keyArt;
+
+    void titleScreen(boolean on) {
+        title = on;
+        if (on && mode == 0 && keyArt == null)
+            keyArt = android.graphics.BitmapFactory.decodeResource(getResources(), R.drawable.er_home);
+        update();
+        invalidate();
+    }
+
+    private boolean running() { return !title && mode == 0 && wanted && attached && ValueAnimator.areAnimatorsEnabled(); }
 
     private void update() {
         boolean running = running();
@@ -131,7 +142,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
      */
     public boolean popAt(float x, float y) {
         long k = BananaGrid.hit(x, y, getWidth(), getHeight(), phase * BananaGrid.SPEED_X_DP * density, phase * BananaGrid.SPEED_Y_DP * density, density);
-        if (mode != 0 || k == BananaGrid.NONE) return false;
+        if (title || mode != 0 || k == BananaGrid.NONE) return false;
         long now = SystemClock.uptimeMillis();
         Long at = popped.get(k);
         if (at != null && now - at < RESPAWN_MS + GROW_MS) return false;
@@ -182,6 +193,31 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
+        if (title) {
+            canvas.drawColor(0xff071011);
+            Bitmap art = mode == 2 ? picture : mode == 0 ? keyArt : null;
+            if (art == null) return;
+            boolean wide = w > h;
+            // Keep the artwork's focal point clear of the left menu or the portrait title.
+            float span = wide ? h : h * .55f;
+            float scale = Math.max((wide ? w * .76f : w) / art.getWidth(), span / art.getHeight());
+            float x = w * (wide ? .68f : .5f) - art.getWidth() * scale / 2;
+            float y = (span - art.getHeight() * scale) / 2;
+            canvas.drawBitmap(art, null, new android.graphics.RectF(x, y, x + art.getWidth()*scale, y + art.getHeight()*scale), picPaint);
+            Paint shade = new Paint();
+            shade.setShader(wide
+                    ? new android.graphics.LinearGradient(0, 0, w, 0,
+                            new int[]{0xff030a0b, 0xff061011, 0x99061112, 0x00071011},
+                            new float[]{0, .305f, .43f, .62f}, android.graphics.Shader.TileMode.CLAMP)
+                    : new android.graphics.LinearGradient(0, 0, 0, span,
+                            new int[]{0x00071011, 0x10071011, 0xff071011},
+                            new float[]{0, .73f, 1}, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, shade);
+            shade.setShader(new android.graphics.LinearGradient(0, 0, 0, density * 106,
+                    0xb0071011, 0x00071011, android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, shade);
+            return;
+        }
         if (mode == 2 && picture != null) {   // centre-crop, then the veil
             float k = Math.max(w / (float) picture.getWidth(), h / (float) picture.getHeight());
             canvas.save();

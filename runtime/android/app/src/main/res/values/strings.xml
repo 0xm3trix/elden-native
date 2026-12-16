@@ -107,6 +107,22 @@
     <string name="home_a_shortcut_that_starts_this">A shortcut that starts this game</string>
     <string name="home_a_zip_or_a_pack">A .zip or a pack folder</string>
     <string name="home_a_zip_or_a_save">A .zip or a save folder</string>
+    <string name="er_github" translatable="false">GitHub</string>
+    <string name="er_cleanup">Clean up storage</string>
+    <string name="er_diagnostics">Diagnostics</string>
+    <string name="er_compatibility">Device compatibility</string>
+    <string name="er_compat_note">Check your phone and graphics driver for Elden Ring.</string>
+    <string name="er_developer">Developer options</string>
+    <string name="er_description">Run Elden Ring Tarnished Edition on Android using your own game files. Prepare shaders, adjust performance and manage your saves on this device.</string>
+    <string name="er_project">GitHub project</string>
+    <string name="er_report">Report a bug</string>
+    <string name="er_credits">Credits and license</string>
+    <string name="er_credit_note">Based on Banana Native and nxnative by seedds. LSFG from Eden (GPL-3.0).</string>
+    <string name="er_default_value">Default (%1$s)</string>
+    <string name="er_launch">Launch Game</string>
+    <string name="er_choose_game">Select your Tarnished Edition .nup file to get started.</string>
+    <string name="er_title_art">Title artwork and gold swords</string>
+    <string name="er_title_screen">Title screen</string>
     <string name="home_add_game">Add game</string>
     <string name="home_add_game_your_dump_is">Add game: your dump is…</string>
     <string name="home_add_to_home_screen">Add to home screen</string>
@@ -1062,7 +1078,7 @@
     <string name="game_system_driver_2">System driver</string>
     <string name="game_for_testing_and_troubleshooting">For testing and troubleshooting.</string>
     <string name="game_these_apply_at_the_next">These apply at the next start.</string>
-    <string name="game_the_in_game_panel_changes">The in-game panel changes the frame rate cap, Hold 60 fps and Full game speed while the game runs.</string>
+    <string name="game_the_in_game_panel_changes">You can also adjust the frame rate cap from the in-game panel.</string>
     <string name="game_the_in_game_panel_changes_2">The in-game panel changes the upscaler and the window while the game runs; the rest applies at the next start.</string>
     <string name="game_game_options">Game options</string>
     <string name="game_speed">Speed</string>
@@ -1190,9 +1206,9 @@
     <string name="err_stopped_in_background">The game was stopped while it was in the background (Android ended its process).</string>
     <string name="err_unsaved_progress_lost">Unsaved progress is lost; start it again from the launcher.</string>
     <string name="err_gpu_no_placed_maps">This GPU\'s own driver has no placed memory maps, so nothing is drawn: the screen stays black while the game runs. The custom drivers the app can install are for Adreno GPUs only, so this phone cannot draw the game yet.</string>
-    <string name="err_gpu_driver_black_pick_custom">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick a custom driver that has placed memory maps in Settings › GPU driver, or in this game\'s Game settings.</string>
-    <string name="err_gpu_driver_black_pick_system">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick System (the phone\'s own driver) in Settings › GPU driver, or in this game\'s Game settings.</string>
-    <string name="err_may_stop_custom_driver">The game may stop or draw wrongly. A custom GPU driver (Settings › GPU driver) may help.</string>
+    <string name="err_gpu_driver_black_pick_custom">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick a custom driver that has placed memory maps in Performance › GPU driver.</string>
+    <string name="err_gpu_driver_black_pick_system">With this GPU driver (%1$s) nothing is drawn: the screen stays black while the game runs. Pick System (the phone\'s own driver) in Performance › GPU driver.</string>
+    <string name="err_may_stop_custom_driver">The game may stop or draw wrongly. A custom GPU driver (Performance › GPU driver) may help.</string>
     <string name="err_may_stop">The game may stop or draw wrongly.</string>
     <string name="game_controller_press_home">Controller: press Home</string>
     <string name="game_controller_hold_minus_plus">Controller: hold − and +</string>
@@ -1333,7 +1349,7 @@
     <string name="ready_this_screen_checked">"; this screen checked "</string>
     <string name="ready_this_game_uses_its_own">"This game uses its own GPU driver, "</string>
     <string name="ready_the_one_this_screen_checked">, the one this screen checked.</string>
-    <string name="ready_settings_gpu_driver">" (Settings › GPU driver)."</string>
+    <string name="ready_settings_gpu_driver">" (Performance › GPU driver)."</string>
     <string name="ready_the_gpu_driver_was_changed">. The GPU driver was changed while this screen was open: leave it and open it again to check the new one.</string>
     <string name="err_is_on_home_add_it">" is on Home. Add it in "</string>
     <string name="err_no_game_with_title_id">"No game with title ID "</string>

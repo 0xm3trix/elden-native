@@ -594,6 +594,11 @@ final class Ui {
         private final LinearLayout tags;   // the line of the badge and the tag
         Switch toggle;
 
+        Setting(Context c, int drawable, String title, View.OnClickListener l) {
+            this(c, "", title, l);
+            tile.setBackground(new android.graphics.drawable.InsetDrawable(icon(c, drawable, R.color.bn_accent), dp(c, 5)));
+        }
+
         Setting(Context c, String emoji, String title, View.OnClickListener l) {
             view = row(c);
             view.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
@@ -792,8 +797,10 @@ final class Ui {
     }
 
     /** One entry of a page's side rail (wide screens: the sections of Game settings): an emoji and a label, the current one on the tint in the accent */
-    static TextView navItem(Context c, String emoji, CharSequence label, boolean selected, View.OnClickListener l) {
-        TextView t = text(c, emoji + "   " + label, 15, selected ? R.color.bn_accent : R.color.bn_text, selected ? 700 : 600);
+    static TextView navItem(Context c, int drawable, CharSequence label, boolean selected, View.OnClickListener l) {
+        TextView t = text(c, label, 15, selected ? R.color.bn_accent : R.color.bn_text, selected ? 700 : 600);
+        t.setCompoundDrawablesRelativeWithIntrinsicBounds(icon(c, drawable, R.color.bn_accent), null, null, null);
+        t.setCompoundDrawablePadding(dp(c, 12));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setGravity(Gravity.CENTER_VERTICAL);

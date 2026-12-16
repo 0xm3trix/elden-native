@@ -14,7 +14,8 @@ enum EldenResolution {
         this.choices = choices;
     }
 
-    static boolean supports(String id) { return "0400F5802371E000".equalsIgnoreCase(id); }
+    static final String TITLE_ID = "0400F5802371E000";
+    static boolean supports(String id) { return TITLE_ID.equalsIgnoreCase(id); }
 
     int index(String stored) {
         for (int i = 1; i < choices.length; i++) if (choices[i].equals(stored)) return i;
