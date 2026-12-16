@@ -452,18 +452,19 @@ int vka_of_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     int cur = (int)(count & 1u), prev = 1 - cur;
     int can_gen = count >= 1;
 
-    // Menu / map / host panel bypass: pause midpoint synthesis inside Elden Ring menus so cursor, slot, and
-    // text transitions stay 100% crisp with zero optical-flow morphing, while keeping OF.in[] warm for instant resume.
-    static int s_prev_menu = 0;
-    int menu_bypass = 0;
+    // Host Side Panel bypass: pause midpoint synthesis only while the Android Side Panel holds focus
+    // (in-game menus including Equipment, Inventory, and Sites of Grace are handled pixel-accurately by
+    // of_interp.frag's wide-neighborhood still-scene UI-jump guard with zero 60->30 Hz cadence blip).
+    static int s_prev_panel = 0;
+    int panel_bypass = 0;
     if (VKA_ENV("DM_VK_FRAME_GEN_MENU_BYPASS", 1)) {
         dm_warp_input wi;
         dm_warp_input_snapshot(&wi);
-        menu_bypass = wi.bypass_menu || wi.bypass_panel;
+        panel_bypass = wi.bypass_panel;
     }
-    int skip_menu_edge = menu_bypass || s_prev_menu; // also skip 1 frame on menu->gameplay fade-out
-    s_prev_menu = menu_bypass;
-    if (skip_menu_edge) {
+    int skip_panel_edge = panel_bypass || s_prev_panel;
+    s_prev_panel = panel_bypass;
+    if (skip_panel_edge) {
         can_gen = 0;
         *out_period = 0.0;
         vka_fps_fg(0, 1);
