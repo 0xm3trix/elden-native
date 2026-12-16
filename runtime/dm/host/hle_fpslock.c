@@ -37,9 +37,10 @@
 // world steps a frame; a late frame takes it there, a quick one back, no hysteresis). Target 60 writes 0, 0 (never 30: a late frame shows one vsync late instead), 30 writes 1, 1.
 // The game rewrites both itself (boost on and off, a level's own least), so the row is re-asserted at every present; the game keeps setting its present interval (follows_game)
 // And Monolith's interval: vsyncs per frame as an int32 whose 0 means the engine's native default of 2 (VSYNCS_DEFAULT2_I32)
-enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8, VSYNCS_DEFAULT2_I32 };
+enum { FPS_F32, VSYNCS_I32, MS_F32, FPS_I32, TICKS_U32, SECS_F32, SECS_LIMIT_F32, MODE_U32, FPS_F64, MIN_VSYNCS_I32, STEPS_I32, EXTRA_VSYNCS_U8, VSYNCS_DEFAULT2_I32 };
 #define MS_MARGIN 0.5f
 static float ms_want(int fps) { return 1000.0f / (float)fps - (fps == 60 ? MS_MARGIN : 0); }
+static float secs_limit_want(int fps) { return fps >= 40 ? (1000.0f / (float)fps - MS_MARGIN) / 1000.0f : 1.0f / (float)fps; }
 // deref: after [main + ptr_off], nderef more pointers, each at the object reached so far + deref[i] (an object behind a global, then members)
 // flag: byte offset << 8 | bit mask the object must have set for the write (0: none; Unreal's bUseFixedFrameRate)
 typedef struct { const char *build, *what; uint64_t ptr_off; uint32_t field; uint8_t kind, copies; uint32_t scale; uint8_t nderef; uint16_t deref[3]; uint32_t flag; } lock_t;
@@ -120,6 +121,12 @@ static const lock_t k_locks[] = {
     // this row the game keeps 30 fps at the right speed (the simulation at 60 and the regulator at 30: match clock as at 30). The game asks for present interval 2
     // (BaseDisplaySettings.PresentInterval), which the profile's present_interval display ignores
     { "a48c0de3bc353efa0e4d359bde05ef24", "FIFA frame regulator", 0xda20e38, 0x8, FPS_F64, 2, 0 },
+    // ELDEN RING Tarnished Edition 1.0.1 (main ae47a0f46afa8322): CSFlipper::Flip (main+0x19d1aa0) reads target frame duration in seconds from main+0x344aa70[mode - 4]:
+    // mode 4 (main+0x344aa70 = 0.033333 s, 30 fps) is used in Console Mode and in Handheld Mode with the 30 fps flag set; mode 13 (main+0x344aa94 = 0.025000 s, 40 fps)
+    // is its 40 fps entry. CSFlipper busy-waits on GetSystemTick until that duration elapses and stores real elapsed seconds into [flipper+0x264/+0x268], so simulation runs
+    // at 1.0x speed at 30, 40, 45 and 60 fps. At >=40 fps SECS_LIMIT_F32 trims MS_MARGIN (0.5 ms) so host present timing (120 Hz 3-vsync 25.0 ms for 40 fps) paces cleanly.
+    { "ae47a0f46afa8322153bc8541855a908", "CSFlipper mode 4 frame time", 0, 0x344aa70, SECS_LIMIT_F32, 1, 0 },
+    { "ae47a0f46afa8322153bc8541855a908", "CSFlipper mode 13 frame time", 0, 0x344aa94, SECS_LIMIT_F32, 1, 0 },
 };
 #define NLOCKS ((int)(sizeof k_locks / sizeof k_locks[0]))
 // Fixed steps per frame, the profile's fps_steps rows (dm/games/game.py; one per main build): a framework at [main + global] then [that + each member], whose frame function picks
@@ -870,7 +877,7 @@ void dm_fps_lock_tick(void) {
                 for (int c = 0; c < rows[r]->copies && c < 2; c++) if (have_orig[r][c] && rows[r]->kind != FPS_F64) {
                     uint32_t *p = (uint32_t *)(uintptr_t)(obj + rows[r]->field + 4 * (uint64_t)c); dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, orig[r][c], __ATOMIC_RELAXED);
                     int k = rows[r]->kind; float fv; memcpy(&fv, &orig[r][c], sizeof fv);
-                    if (k == FPS_F32 || k == MS_F32 || k == SECS_F32) LOG("main: %s back to the game's %g (%s)", rows[r]->what, fv, src);
+                    if (k == FPS_F32 || k == MS_F32 || k == SECS_F32 || k == SECS_LIMIT_F32) LOG("main: %s back to the game's %g (%s)", rows[r]->what, fv, src);
                     else LOG("main: %s back to the game's %u (%s)", rows[r]->what, orig[r][c], src);
                 }
             }
@@ -886,6 +893,24 @@ void dm_fps_lock_tick(void) {
         // controller flipped 1 <-> 2 under the host's tick: the 2x speed phases of #207 again. The floor row names the same controller, so the pin is held from here
         // with decoupling off (it cannot be on without the gate)
         if (!gate_obs_present(OBS_SEAD_RATE)) for (int r = 0; r < nrow; r++) if (rows[r]->kind == MIN_VSYNCS_I32) { uint64_t obj = row_obj(rows[r]); if (obj) sead_pin(obj + rows[r]->field, sead_pin_wanted(0)); }
+        // SECS_LIMIT_F32 rows (e.g. Elden Ring CSFlipper): also follow the host's frame limit (DM_FPS_LIMIT / SidePanel PACE_CAPS: 60/45/40/30/20) when DM_FPS_TARGET is unset.
+        int l = limit_raw(), lt = l > 0 ? l : DM_GAME_FPS_LIMIT;
+        if (lt > 0) {
+            static int last_lt;
+            if (lt != last_lt) { last_lt = lt; for (int r = 0; r < nrow; r++) if (rows[r]->kind == SECS_LIMIT_F32) nlog[r] = 0; }
+            for (int r = 0; r < nrow; r++) {
+                const lock_t *L = rows[r]; if (L->kind != SECS_LIMIT_F32) continue;
+                uint64_t obj = row_obj(L); if (!obj) continue;
+                uint64_t a = obj + L->field; uint32_t cur, want; float f, w = secs_limit_want(lt);
+                if (!rd(a, &cur, sizeof cur)) continue;
+                memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
+                if (cur == want || !(f >= 1.0f / 120 && f <= 0.1f)) continue;
+                if (!have_orig[r][0]) { orig[r][0] = cur; have_orig[r][0] = 1; }
+                uint32_t *p = (uint32_t *)(uintptr_t)a;
+                dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
+                if (nlog[r] < 8) { nlog[r]++; LOG("main: %s %.5f s → %.5f s (%d fps; %s)", L->what, f, (double)w, lt, g_fps_limit_src ? g_fps_limit_src : "frame limit"); }
+            }
+        }
         return;
     }
     // The cap at start (DM_FPS_TARGET: the Android panel's saved cap, env.txt; or the profile) may be one this game cannot hold: 15 on Donkey Kong Bananza, whose controller goes to
@@ -955,8 +980,8 @@ void dm_fps_lock_tick(void) {
                 int ms = L->kind == MS_F32; float f, w = ms ? ms_want(target) : (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
                 if (cur == want || !(ms ? f >= 8 && f <= 100 : f >= 10 && f <= 120)) continue;   // already set, or not set yet (RE Engine: 6000 at boot; Unreal: 0 = no limit until the config sets it)
                 snprintf(was, sizeof was, ms ? "%.3f ms" : "%g", f);
-            } else if (L->kind == SECS_F32) {
-                float f, w = 1.0f / (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
+            } else if (L->kind == SECS_F32 || L->kind == SECS_LIMIT_F32) {
+                float f, w = L->kind == SECS_LIMIT_F32 ? secs_limit_want(target) : 1.0f / (float)target; memcpy(&f, &cur, sizeof f); memcpy(&want, &w, sizeof want);
                 if (cur == want || !(f >= 1.0f / 120 && f <= 0.1f)) continue;   // not set yet (0 before the game's first frame)
                 snprintf(was, sizeof was, "%.5f s", f);
             } else if (L->kind == TICKS_U32) {
@@ -983,7 +1008,7 @@ void dm_fps_lock_tick(void) {
             dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, want, __ATOMIC_RELAXED);
             if (nlog[r] < 8) { nlog[r]++; char now[24];
                 if (L->kind == MS_F32) snprintf(now, sizeof now, "%.3f ms (%d fps)", ms_want(target), target);
-                else if (L->kind == SECS_F32) snprintf(now, sizeof now, "%.5f s (%d fps)", 1.0 / target, target);
+                else if (L->kind == SECS_F32 || L->kind == SECS_LIMIT_F32) snprintf(now, sizeof now, "%.5f s (%d fps)", L->kind == SECS_LIMIT_F32 ? (double)secs_limit_want(target) : 1.0 / target, target);
                 else if (L->kind == TICKS_U32) snprintf(now, sizeof now, "%u (%d fps)", want, target);
                 else if (L->kind == MODE_U32) snprintf(now, sizeof now, "1 (%d fps)", target);
                 else snprintf(now, sizeof now, "%u%s", L->kind == FPS_F32 ? (unsigned)target : want, L->kind == FPS_F32 || L->kind == FPS_I32 ? " fps" : " vsyncs");

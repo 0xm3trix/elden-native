@@ -3,7 +3,7 @@
 // Vulkan comes from the headers in dm/third_party (newer than the NDK's 1.3.275: VK_EXT_map_memory_placed, VK_KHR_present_wait2); every entry point is loaded through vkGetInstanceProcAddr
 #pragma once
 #define VK_NO_PROTOTYPES 1
-#define VKA_SUBMISSION_SLOTS 12   // command buffers, descriptor pools and timestamp ranges share this bound
+#define VKA_SUBMISSION_SLOTS 32   // command buffers, descriptor pools and timestamp ranges share this bound (ER submits ~23/frame on Adreno 830)
 #include <vulkan/vulkan_core.h>
 #include <android/native_window.h>
 #include <vulkan/vulkan_android.h>
@@ -302,6 +302,7 @@ typedef struct vka_img {
     int is_video;
     uint64_t last_frame;
     uint64_t wr_frame, wr_prev;   // the frame of its last GPU write, and the frame of the write before that frame (vka_img_written): vka_draw.c pass_redrawn
+    uint64_t vp_frame; uint32_t vp_w, vp_h;   // max top-left 3D draw viewport rendered into this image on vp_frame (DRS-aware DLSS input rect)
     uint64_t pool_frame;     // the last prune that found a live texture pool slot naming it (vka_tex_prune_locked): shaders may read it through the pool, so it is in use
     uint64_t last_fence;
     int no_storage;          // remaking it with storage use was refused (img_storage_upgrade): not tried again

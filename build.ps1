@@ -1,26 +1,55 @@
-# Rebuild from the local Banana Native v0.3.54 checkout and this game's package.
-# No device operations. Outputs go to draft. Use -Scan to regenerate the profile.
-param([switch]$Scan)
+# Rebuild Elden Native APK on Windows (standalone by default when no .nup is in project root).
+# No device operations and no copyrighted game files bundled. Outputs go to draft/.
+param(
+    [switch]$Scan,
+    [switch]$Standalone,
+    [string]$Driver = '',
+    [string]$AppSuffix = '',
+    [string]$StageApk = ''
+)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-$env:Path = "$env:ANDROID_HOME\ndk\30.0.16248370\shader-tools\windows-x86_64;$env:Path"
 $env:PYTHONUTF8 = '1'
 $env:DM_GAME = '0400F5802371E000'
-# The profile is already in dm/games. The packer rejects two copies
-# of the same build's patch definitions on its search path.
 Remove-Item Env:DM_GAMES_DIR -ErrorAction SilentlyContinue
+
+$package = @(Get-ChildItem -File *.nup -ErrorAction SilentlyContinue)
+if ($Standalone -or (!$Scan -and $package.Count -eq 0)) {
+    $py = if (Test-Path "$PSScriptRoot\draft\tools\venv\Scripts\python.exe") {
+        "$PSScriptRoot\draft\tools\venv\Scripts\python.exe"
+    } elseif (Test-Path "$env:TEMP\er-nup-env\Scripts\python.exe") {
+        "$env:TEMP\er-nup-env\Scripts\python.exe"
+    } else {
+        'python'
+    }
+    $pyArgs = @('build-standalone.py')
+    if ($Driver) { $pyArgs += @('--driver', $Driver) }
+    if ($AppSuffix) { $pyArgs += @('--app-suffix', $AppSuffix) }
+    if ($StageApk) { $pyArgs += @('--stage-apk', $StageApk) }
+    & $py @pyArgs
+    if ($LASTEXITCODE -ne 0) { throw "Failed ($LASTEXITCODE) build-standalone.py" }
+    return
+}
+
+if ($package.Count -ne 1) { throw 'Expected one .nup in the project root for legacy PC-pack build (or pass -Standalone)' }
+$ndk30 = if (Test-Path "$env:ANDROID_HOME\ndk\30.0.16248370") {
+    "$env:ANDROID_HOME\ndk\30.0.16248370"
+} elseif (Test-Path 'C:\Android\Ndkr30\android-ndk-r30') {
+    'C:\Android\Ndkr30\android-ndk-r30'
+} else {
+    throw 'NDK r30 not found'
+}
+$env:Path = "$ndk30\shader-tools\windows-x86_64;$env:Path"
 $env:J = '6'
 $py = "$env:TEMP\er-nup-env\Scripts\python.exe"
-$package = @(Get-ChildItem -File *.nup)
-if ($package.Count -ne 1) { throw 'Expected one .nup in the project root' }
 function Invoke-BuildStep([string]$tool, [string[]]$parameters) {
     & $tool @parameters
     if ($LASTEXITCODE -ne 0) { throw "Failed ($LASTEXITCODE) $tool $parameters" }
 }
 if (!(Test-Path $py)) {
     Invoke-BuildStep python @('-m','venv',"$env:TEMP\er-nup-env")
-    Invoke-BuildStep $py @('-m','pip','install','lz4','zstandard','capstone')
+    Invoke-BuildStep $py @('-m','pip','install','lz4','zstandard','capstone','fonttools')
 }
 if ($Scan) {
     Invoke-BuildStep cargo @('build','--locked','--release','--manifest-path','decoder/Cargo.toml')

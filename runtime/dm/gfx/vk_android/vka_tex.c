@@ -544,6 +544,14 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
                    f->kind == 0 && raw_unorm_twin(f->vk) != f->vk ? raw_unorm_twin(f->vk) : VK_FORMAT_UNDEFINED;
     im->fl = (vkfl){0};
     if (ubwc && f->kind <= 2) { VkFormat x[VKFL_MAX]; pthread_mutex_lock(&g_vlmu); im->fl.nx = vl_formats(f->vk, im->w, im->h, (d->flags & NVN_TEXTURE_FLAGS_IMAGE) != 0, x, VL_PER_IMAGE); pthread_mutex_unlock(&g_vlmu); for (int k = 0; k < im->fl.nx; k++) im->fl.x[k] = (uint32_t)x[k]; }   // learned view formats
+    // Elden Ring creates RGBA8_UINT (NVN 0x27) render targets and views them as RGBA8_UNORM and RGBA8_SRGB across dynamic sizes.
+    // Pre-populating both twins avoids first-run / dynamic-resolution fallback to UINT views (broken color & sRGB attachment mismatch).
+    if (ubwc && f->vk == VK_FORMAT_R8G8B8A8_UINT && VKA_ENV("DM_ER_RGBA8_FMTLIST", !strcmp(DM_GAME_ID, "0400F5802371E000"))) {
+        alt = VK_FORMAT_R8G8B8A8_UNORM;
+        int has_srgb = 0;
+        for (int k = 0; k < im->fl.nx; k++) if (im->fl.x[k] == (uint32_t)VK_FORMAT_R8G8B8A8_SRGB) has_srgb = 1;
+        if (!has_srgb && im->fl.nx < VKFL_MAX) im->fl.x[im->fl.nx++] = (uint32_t)VK_FORMAT_R8G8B8A8_SRGB;
+    }
     if (ubwc) im->fl.alt = (uint32_t)alt; else im->fl.any = f->kind <= 2;
     uint32_t fls[2 + VKFL_MAX]; int nfl = ubwc ? vkfl_entries(&im->fl, (uint32_t)f->vk, fls) : 0;   // (own format first, no UNDEFINED entry)
     VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .viewFormatCount = (uint32_t)nfl, .pViewFormats = (const VkFormat *)fls};
@@ -552,6 +560,9 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     // that view (EXTENDED_USAGE); views in formats without it leave storage out (vka_view)
     if (!(u & VK_IMAGE_USAGE_STORAGE_BIT) && (d->flags & NVN_TEXTURE_FLAGS_IMAGE) && ubwc && f->kind <= 2)
         for (int k = 0; k < im->fl.nx; k++) if (feats((VkFormat)im->fl.x[k]) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) { u |= VK_IMAGE_USAGE_STORAGE_BIT; fl |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT; break; }
+    // When storage usage is active on the image (e.g. RGBA8_UINT) and a listed view format lacks STORAGE_IMAGE (e.g. RGBA8_SRGB), Vulkan requires EXTENDED_USAGE.
+    if ((u & VK_IMAGE_USAGE_STORAGE_BIT) && nfl)
+        for (int k = 0; k < nfl; k++) if (!(feats((VkFormat)fls[k]) & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) { fl |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT; break; }
     if (!res && !is3d && !is1d && im->w == im->h && im->layers >= 6 && im->layers % 6 == 0 && im->samples == 1) fl |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
     uint32_t rtw = 0, rth = 0, rtd = 0; int ntl = res ? nvn_tex_sparse_tiles(d, &rtw, &rth, &rtd) : 0;
     if (res) {   // the format takes sparse residency at this shape, with the usage it would have (storage use dropped: sampled sparse textures have none)
@@ -2680,7 +2691,11 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (im->vtrack && !storage && l0 < im->vmin) { uint32_t cut = im->vmin - l0; nl = nl > cut ? nl - cut : 1; l0 = im->vmin; }   // a sparse texture: from its wholly mapped levels
     vksoft_view(im->base, &l0, &nl);   // texture levels → the image's (a sparse texture's left-out levels, a soft texture's level 0)
     l0 += im->lvk;   // (a level child: from its parent's level lvk)
+    int tgt = v && v->set_target ? v->target : e->t.d.target;
     uint32_t a0 = v && v->set_layers ? v->min_layer : 0, na = v && v->set_layers && v->nlayers ? v->nlayers : im->layers - a0;
+    // NVN cubemap views (e.g. Elden Ring GXEnvMapRegion[Box][DiffSpc] BC6H reflection cubemaps) may pass
+    // nvnTextureViewSetLayers(view, min, 1) meaning 1 cubemap (6 faces); Vulkan requires layerCount == 6 for CUBE.
+    if (tgt == NVN_TEXTURE_TARGET_CUBEMAP && na == 1 && a0 + 6 <= im->layers) na = 6;
     if (im->d.target == NVN_TEXTURE_TARGET_3D) { a0 = 0; na = 1; }   // a 3D texture's view range names slices (a render target view's), which a 3D view does not take
     if (l0 >= im->levels || a0 >= im->layers) return VK_NULL_HANDLE;
     if (l0 + nl > im->levels) nl = im->levels - l0;
@@ -2688,7 +2703,6 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     if (vt_want >= 0 && !storage) for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im && g_fb_lv[i] > l0 && g_fb_lv[i] < l0 + nl) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("a pass samples the texture it renders (serial %llu level %u) through levels %u+%u: sampled through the levels below it", (unsigned long long)im->serial, g_fb_lv[i], l0, nl);
         nl = g_fb_lv[i] - l0; }
-    int tgt = v && v->set_target ? v->target : e->t.d.target;
     VkComponentMapping m = {0};
     if (storage) nl = 1;
     else if (v && v->set_swizzle) m = (VkComponentMapping){swz1(v->swz[0]), swz1(v->swz[1]), swz1(v->swz[2]), swz1(v->swz[3])};
@@ -3123,8 +3137,10 @@ int vka_tex_id_can_cube(int id) {
         uint32_t w = im ? im->w : e->t.d.width, h = im ? im->h : e->t.d.height;
         uint32_t layers = im ? im->layers : (e->t.d.target == NVN_TEXTURE_TARGET_CUBEMAP ? 6 : e->t.d.target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY || e->t.d.target == NVN_TEXTURE_TARGET_2D_ARRAY ? e->t.d.depth : 1);
         uint32_t samples = im ? im->samples : e->t.d.samples;
+        int tgt = e->has_v && e->v.set_target ? e->v.target : e->t.d.target;
         uint32_t a0 = e->has_v && e->v.set_layers ? e->v.min_layer : 0;
         uint32_t na = e->has_v && e->v.set_layers && e->v.nlayers ? e->v.nlayers : (layers > a0 ? layers - a0 : 0);
+        if (tgt == NVN_TEXTURE_TARGET_CUBEMAP && na == 1 && a0 + 6 <= layers) na = 6;
         if (im && im->d.target == NVN_TEXTURE_TARGET_3D) na = 1;
         ok = w == h && layers >= 6 && !(layers % 6) && samples <= 1 && na >= 6;
     }

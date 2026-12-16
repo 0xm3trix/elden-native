@@ -220,7 +220,7 @@ static void er_pair_report(uint64_t ad) {
         return;
     }
     er_expected = closing ? 0 : ad + 16;
-    er_between = closing && VKA_ENV("DM_ER_PAIRED_OQ", 0);
+    er_between = closing && VKA_ENV("DM_ER_PAIRED_OQ", !strcmp(DM_GAME_ID, "0400F5802371E000"));
     er_unmeasured = 0;
 }
 static uint64_t g_oq_head, g_oq_seg0;           // the next query's sequence number; the segment's first
@@ -248,7 +248,7 @@ static int oq_on(void) {
 }
 static void oq_rec(uint32_t q, uint32_t end) {
     if (end) vk.vkCmdEndQuery(g_cb, OQ.pool, q);
-    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, OQ.precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, (OQ.precise && VKA_ENV("DM_VK_OQ_PRECISE", 1)) ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
 }
 static void oq_close(void) { if (g_oq_open) { g_oq_open = 0; oq_rec((uint32_t)((g_oq_head - 1) % OQ_N), 1); vka_draw_run_break(); } }   // (an instanced run is not extended past the query)
 void vka_oq_pass_end(void) { oq_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it
@@ -692,7 +692,8 @@ void vka_rp_sub_begin(void) {
         for (int i = 0; i < NSLOT; i++) g_slot[i].cb = cbs[i];
     }
     // Keep the active index stable through commit even if the next submission changes depth.
-    int depth = VKA_ENV("DM_VK_SUBMIT_DEPTH", !strcmp(DM_GAME_ID, "0400F5802371E000") ? 12 : 8);
+    // Elden Ring submits ~22-23 command buffers per frame on Odin 3 / Adreno 830; depth 12 stalled 14-19 ms/frame waiting on slots.
+    int depth = VKA_ENV("DM_VK_SUBMIT_DEPTH", !strcmp(DM_GAME_ID, "0400F5802371E000") ? 24 : 8);
     if (depth < 8 || depth > NSLOT) depth = 8;
     unsigned k = g_slot_i % (unsigned)depth;
     g_slot_i = k + 1;
@@ -1434,6 +1435,38 @@ static void dlss_eval(const p_dlss *o) {
     uint32_t sl = 0, dl = 0; if (!vka_img_lv(s, &sl) || !vka_img_lv(d, &dl)) return;
     int iw = o->iw > 0 ? o->iw : (int)s->w, ih = o->ih > 0 ? o->ih : (int)s->h, ow = o->ow > 0 ? o->ow : (int)d->w, oh = o->oh > 0 ? o->oh : (int)d->h;
     int sx = o->base[DLSS_COLOR][0], sy = o->base[DLSS_COLOR][1], dx = o->base[DLSS_OUTPUT][0], dy = o->base[DLSS_OUTPUT][1];
+    // Elden Ring Handheld Mode (DM_OPMODE=0) draws its 3D scene into a top-left DRS viewport [0..drs_w, 0..drs_h] (<= ow x oh)
+    // inside the 1920x1080 targets while passing half-dimensions (or DRS-scaled dimensions) to OP_DLSS.
+    // Cropping to o->iw x o->ih zooms 2x onto the top-left quadrant; blindly forcing ow x oh breaks Dynamic Resolution Scaling
+    // (when DRS drops below ow x oh, 1:1 blitting ow x oh shrinks the 3D scene into the top-left and exposes rainbow aliased VRAM).
+    // Match the exact rendered viewport tracked on the colour or depth target this frame (falling back to 2*iw x 2*ih, then ow x oh).
+#if defined(DM_GAME_ID)
+    int er_dlss_full_def = !strcmp(DM_GAME_ID, "0400F5802371E000");
+#else
+    int er_dlss_full_def = 0;
+#endif
+    if (VKA_ENV("DM_ER_DLSS_FULL_RECT", er_dlss_full_def) && iw < ow && ih < oh && sx >= 0 && sy >= 0 && sx + ow <= (int)s->w && sy + oh <= (int)s->h) {
+        uint64_t vka_frame(void);
+        uint64_t cf = vka_frame();
+        vka_img *z = o->tex[DLSS_DEPTH] ? vka_tex_get(o->tex[DLSS_DEPTH], g_cb) : NULL;
+        int rw = ow, rh = oh;
+        const char *how = "full";
+        if (s->vp_frame == cf && s->vp_w > 0 && s->vp_h > 0 && s->vp_w <= (uint32_t)ow && s->vp_h <= (uint32_t)oh) {
+            rw = (int)s->vp_w; rh = (int)s->vp_h; how = "vp_col";
+        } else if (z && z->vp_frame == cf && z->vp_w > 0 && z->vp_h > 0 && z->vp_w <= (uint32_t)ow && z->vp_h <= (uint32_t)oh) {
+            rw = (int)z->vp_w; rh = (int)z->vp_h; how = "vp_depth";
+        } else if (iw * 2 <= ow && ih * 2 <= oh) {
+            rw = iw * 2; rh = ih * 2; how = "2x";
+        }
+        static int last_iw, last_ih, last_rw, last_rh, last_ow, last_oh, log_n;
+        if ((iw != last_iw || ih != last_ih || rw != last_rw || rh != last_rh || ow != last_ow || oh != last_oh) && log_n < 32) {
+            last_iw = iw; last_ih = ih; last_rw = rw; last_rh = rh; last_ow = ow; last_oh = oh; log_n++;
+            VLOG("DLSS stand-in: DM_ER_DLSS_FULL_RECT (%s) input %dx%d -> %dx%d (col_vp %ux%u, z_vp %ux%u) -> out %dx%d",
+                 how, iw, ih, rw, rh, s->vp_frame == cf ? s->vp_w : 0, s->vp_frame == cf ? s->vp_h : 0,
+                 (z && z->vp_frame == cf) ? z->vp_w : 0, (z && z->vp_frame == cf) ? z->vp_h : 0, ow, oh);
+        }
+        iw = rw; ih = rh;
+    }
     if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || sx + iw > (int)s->w || sy + ih > (int)s->h || dx + ow > (int)d->w || dy + oh > (int)d->h) {
         VRED_ONCE("DLSS stand-in: rectangles past the textures (input %d,%d %dx%d of %ux%u, output %d,%d %dx%d of %ux%u): clamped", sx, sy, iw, ih, s->w, s->h, dx, dy, ow, oh, d->w, d->h);
         if (sx < 0) sx = 0;
@@ -1458,6 +1491,7 @@ static void dlss_eval(const p_dlss *o) {
                  ct->d.format, s->f.vk, in_srgb ? "sRGB: read decoded" : "linear", ot->d.format, d->f.vk, enc ? "sRGB: written encoded" : "linear", o->flags,
                  o->flags & 1 ? "HDR" : "LDR", o->flags & 0x40 ? "on" : "off", o->pre_exposure); }
     }
+    if (in_srgb == enc && mode >= 2 && VKA_ENV("DM_ER_DLSS_FULL_RECT", er_dlss_full_def)) mode = 1;   // fast hardware linear blit (1:1 or DRS stretch) of matching linear formats: avoids GSR2 compute stalls & history mismatch during DRS changes
     if (mode == 4) {   // FSR 3.1 (vka_fsr3.c): its inputs as a copy record's rectangles; FSR 1 / bilinear when it cannot run
         p_dlss_t2t f = {0};
         f.c.src = ct; f.c.dst = ot; f.c.sr = (NVNcopyRegion){sx, sy, 0, iw, ih, 1}; f.c.dr = (NVNcopyRegion){dx, dy, 0, ow, oh, 1};

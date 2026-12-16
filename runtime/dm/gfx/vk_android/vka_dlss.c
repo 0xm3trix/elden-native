@@ -253,7 +253,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     vka_barrier(cb);
     D.lmode = mode; D.n++;
     if (D.n == 1 || (!(D.n & (D.n - 1)) && D.n <= 4096) || D.n % 18000 == 0)
-        VLOG("DLSS stand-in (%s): %dx%d → %dx%d, reset %u, jitter %.3f %.3f (%llu evaluations)", how, iw, ih, ow, oh, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)D.n);
+        VLOG("DLSS stand-in (%s): %dx%d at %d,%d of %ux%u → %dx%d at %d,%d of %ux%u, reset %u, jitter %.3f %.3f (%llu evaluations)", how, iw, ih, sx, sy, s->w, s->h, ow, oh, dx, dy, d->w, d->h, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)D.n);
     return mode;
 }
 #endif

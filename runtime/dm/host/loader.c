@@ -751,6 +751,32 @@ static void window_apply(module_t *m) {
         (unsigned long long)fn[0], (unsigned long long)fn[1], rows[r].w, rows[r].h, was[0], was[1]);
 }
 
+// Elden Ring Tarnished Edition 1.0.1 (main build ae47a0f46afa8322153bc8541855a908):
+// Handheld Mode (DM_OPMODE=0) hardcodes DLSS/3D render height 864 (half=432 at main+0x2c94d78, max_h=864 at main+0x2c94df4),
+// producing 1536x864 regardless of DM_GRAPHICS_SIZE. When DM_GRAPHICS_SIZE=<w>x<h> asks for a lower 16:9 height (e.g. 1280x720),
+// rewrite those two MOVZ immediates before .text is sealed RX so the 3D scene and DLSS network render at true 1280x720 (30.6% fewer pixels).
+static void er_handheld_res_apply(module_t *m) {
+    if (strcmp(m->name, "main") || m->nro || strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908")) return;
+    const char *e = getenv("DM_GRAPHICS_SIZE");
+    if (!e || !*e) return;
+    unsigned w = 0, h = 0; char x = 0;
+    if (sscanf(e, "%ux%u%c", &w, &h, &x) != 2 || h < 360 || h >= 864) return;
+    h &= ~1u;
+    const uint64_t off_half = 0x02c94d78ull, off_max = 0x02c94df4ull, off_skip720 = 0x02c99270ull;
+    if (off_skip720 + 4 > m->text_end) return;
+    uint32_t *p_half = (uint32_t *)(m->base + off_half);
+    uint32_t *p_max  = (uint32_t *)(m->base + off_max);
+    uint32_t *p_skip = (uint32_t *)(m->base + off_skip720);
+    if (*p_half != 0x52803608u || *p_max != 0xd2806c08u || *p_skip != 0x54fffd80u) {
+        LOG("[RED] er_res: unexpected opcodes at main+0x2c94d78/df4/9270 (%08x %08x %08x); handheld stays 1536x864", *p_half, *p_max, *p_skip);
+        return;
+    }
+    *p_half = 0x52800008u | ((h / 2u) << 5);   // mov w8, #(h/2)
+    *p_max  = 0xd2800008u | (h << 5);          // mov x8, #h
+    *p_skip = 0xd503201fu;                     // nop: allow h=720 in the DRS step table (else 720 snaps to 684 = 95%, leaving a 5% right/bottom border)
+    LOG("er_res: handheld 3D/DLSS render size 1536x864 → %ux%u (DM_GRAPHICS_SIZE=%s)", (1920u * h) / 1080u, h, e);
+}
+
 // The render target pool (profile key rt_pool, rt_pool.h): a game that makes its render target pool from one movz in its text gets the size the setting the run starts with
 // needs (DM_WINDOW_SIZE and DM_RENDER_PCT, read as hle_render.c reads them: render_cfg.h rcfg_setting): the game's own while the render size fits render_cfg's max_render and
 // the output is below the row's out_h, else the smallest larger size whose max_render holds the render size (rtp_need). A device of more than 12 GB of RAM (vka_low_ram() 0:
@@ -946,7 +972,7 @@ static void map_image(module_t *m, const char *dir) {
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
-        free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
+        free(raw); install_key_page(m); window_apply(m); er_handheld_res_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);
         uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
         if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
@@ -957,7 +983,7 @@ static void map_image(module_t *m, const char *dir) {
     m->size = (sz + 0x3FFF) & ~0x3FFFull;
     m->base = module_mmap(m->name, m->size, m->nro);   // the module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
-    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
+    memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); er_handheld_res_apply(m); shape_apply(m); fiber_pac_apply(m); pac_patch_text(m); rt_pool_apply(m);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
     if (mprotect(m->base, rx, PROT_READ | PROT_EXEC)) die("%s mprotect text", m->name);
     uint64_t po = m->patch_off & ~0x3FFFull;
