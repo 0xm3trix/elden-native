@@ -723,17 +723,32 @@ static void sead_ctl_tune(uint64_t ctl, int target, const char *src) {
 // frame time and less heat in place of a rate that wanders below the game's own.
 // The limit: the launcher's in-game panel while the game runs (nxhost_fps_limit_set), else DM_FPS_LIMIT (the launcher's choice at start, or the player's own line),
 // else the profile's fps_limit (Android only); 0 = none. Only Android waits (fps_limit_wait)
-static _Atomic int g_fps_limit = -1; static const char *g_fps_limit_src;
+static _Atomic int g_fps_limit = -1, g_fps_limit_explicit = -1; static const char *g_fps_limit_src;
 void dm_fps_step_fold(void);
-__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) { atomic_store(&g_fps_limit, fps > 0 ? fps : 0); g_fps_limit_src = "the launcher's in-game panel"; LOG("main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)"); dm_fps_step_fold(); }
-static int fps_limit_start(void) {
-    const char *e = getenv("DM_FPS_LIMIT"); int l = e ? atoi(e) : PLAT_ANDROID ? DM_GAME_FPS_LIMIT : 0;
+static void fps_limit_init(void) {
+    const char *e = getenv("DM_FPS_LIMIT");
+    int ex = e ? atoi(e) : 0; if (ex < 0) ex = 0;
+    int l = e ? ex : (PLAT_ANDROID ? DM_GAME_FPS_LIMIT : 0);
     if (l < 0) l = 0;
+    int was_ex = -1;
+    atomic_compare_exchange_strong(&g_fps_limit_explicit, &was_ex, ex);
     int was = -1;
-    if (atomic_compare_exchange_strong(&g_fps_limit, &was, l)) { g_fps_limit_src = e ? "DM_FPS_LIMIT" : "game profile fps_limit"; if (l) LOG("main: frame limit %d fps (%s)", l, g_fps_limit_src); }
-    return atomic_load(&g_fps_limit);
+    if (atomic_compare_exchange_strong(&g_fps_limit, &was, l)) {
+        g_fps_limit_src = e ? "DM_FPS_LIMIT" : "game profile fps_limit";
+        if (l) LOG("main: frame limit %d fps (%s)", l, g_fps_limit_src);
+    }
 }
-static int limit_raw(void) { int l = atomic_load(&g_fps_limit); if (l < 0) l = fps_limit_start(); return l > 0 ? l : 0; }
+__attribute__((visibility("default"))) void nxhost_fps_limit_set(int fps) {
+    int v = fps > 0 ? fps : 0;
+    atomic_store(&g_fps_limit, v);
+    atomic_store(&g_fps_limit_explicit, v);
+    g_fps_limit_src = "the launcher's in-game panel";
+    LOG("main: frame limit %d fps%s", fps, fps > 0 ? "" : " (none)");
+    dm_fps_step_fold();
+}
+static int limit_raw(void) { if (atomic_load(&g_fps_limit) < 0) fps_limit_init(); int l = atomic_load(&g_fps_limit); return l > 0 ? l : 0; }
+// Explicit player-selected frame limit (DM_FPS_LIMIT or live panel pick), excluding the game profile's default fps_limit fallback
+static int limit_explicit(void) { if (atomic_load(&g_fps_limit_explicit) < 0) fps_limit_init(); int l = atomic_load(&g_fps_limit_explicit); return l > 0 ? l : 0; }
 // A game with a frame step (the rewriter's stubs, a state page: loader.c) steps its game time by the vsyncs the host hands it each frame (hle_nvn.c fstep_tick). The limiter
 // alone held such a game's frames to the limit while the game went on stepping by its own interval: Ocarina of Time (0400486024DEC000) kept interval 1 (1/60 s a frame) at
 // the profile's 30 fps limit and ran at half speed, and at 25 fps uncapped at 0.4. So for such a game the limit is the frame step's cap, in whole vsyncs: 60, 30 or 20 fps
@@ -893,9 +908,9 @@ void dm_fps_lock_tick(void) {
         // controller flipped 1 <-> 2 under the host's tick: the 2x speed phases of #207 again. The floor row names the same controller, so the pin is held from here
         // with decoupling off (it cannot be on without the gate)
         if (!gate_obs_present(OBS_SEAD_RATE)) for (int r = 0; r < nrow; r++) if (rows[r]->kind == MIN_VSYNCS_I32) { uint64_t obj = row_obj(rows[r]); if (obj) sead_pin(obj + rows[r]->field, sead_pin_wanted(0)); }
-        // SECS_LIMIT_F32 rows (e.g. Elden Ring CSFlipper): follow an explicit host frame limit (DM_FPS_LIMIT / SidePanel PACE_CAPS: 60/45/40/30/20) when DM_FPS_TARGET is unset.
-        // When no explicit limit is active (l <= 0), keep or restore original timings so DM_ER_TIMING=60 and default game timing remain untouched.
-        int l = limit_raw();
+        // SECS_LIMIT_F32 rows (e.g. Elden Ring CSFlipper): follow only an explicit player-selected frame limit (DM_FPS_LIMIT or live panel pick),
+        // never the game profile's default fps_limit fallback. When unset or cleared to 0, leave or restore both original timing rows untouched.
+        int l = limit_explicit();
         static int last_lt;
         if (l != last_lt) {
             int was_on = last_lt > 0;
@@ -908,6 +923,7 @@ void dm_fps_lock_tick(void) {
                         uint32_t *p = (uint32_t *)(uintptr_t)(obj + rows[r]->field);
                         float fv; memcpy(&fv, &orig[r][0], sizeof fv);
                         dm_guest_write_prepare(p, sizeof *p); __atomic_store_n(p, orig[r][0], __ATOMIC_RELAXED);
+                        have_orig[r][0] = 0;
                         LOG("main: %s back to %.5f s (%s)", rows[r]->what, (double)fv, g_fps_limit_src ? g_fps_limit_src : "frame limit off");
                     }
                 }

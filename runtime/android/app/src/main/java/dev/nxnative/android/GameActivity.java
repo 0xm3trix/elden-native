@@ -1266,6 +1266,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // ---- The host's side of the Activity: input devices, audio focus and route, motion, lifecycle ----
     private void hostSetup() {
+        applyDisplayRefresh();
         if (lsfgFollow == null) lsfgFollow = Lsfg.follow(this, ui);   // the screen's refresh set higher or lower while the game runs: frame generation's choices follow
         inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(this, ui);
@@ -1399,44 +1400,71 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Prefs.rotationAuto(this, titleId()));
     }
 
-    /** True when the active output frame rate divides 60 Hz cleanly (20, 30, or 60 fps);
-     *  keeps 120 Hz (system default) for 40, 45, >60, or uncapped modes so 40 fps paces evenly at 3 refreshes. */
-    boolean wants60Hz(String id) {
-        int cap = Prefs.limited(id) || Prefs.paced(id) ? Prefs.paceCap(this, id) : Prefs.fpsCap(this, id);
-        if (cap <= 0) return false;
-        int outFps = cap;
-        if (Lsfg.on(this)) {
+    private String lastRefreshNote = "";
+
+    /** Compute the effective output frame rate (base cap + active frame generation) and explicitly select
+     *  an exact 60 Hz display mode for 60 Hz divisors (20/30/60 fps) or an explicit high-refresh mode (120 Hz
+     *  or max supported) for 40/45/>60 fps instead of clearing modeId=0 and leaving selection to Android. */
+    void applyDisplayRefresh() {
+        String id = titleId();
+        boolean limited = Prefs.limited(id) || Prefs.paced(id);
+        int cap = limited ? Prefs.paceCap(this, id) : Prefs.fpsCap(this, id);
+        int baseFps = cap > 0 ? cap : 60;
+        boolean fgOn = Lsfg.on(this);
+        int outFps = baseFps;
+        if (fgOn) {
             int tgt = Lsfg.target(this);
-            outFps = tgt > 0 ? tgt : cap * Math.max(2, Lsfg.multiplier(this));
+            outFps = tgt > 0 ? tgt : baseFps * Math.max(2, Lsfg.multiplier(this));
         }
-        return outFps > 0 && outFps <= 60 && (60 % outFps) == 0;
-    }
+        boolean want60 = outFps > 0 && outFps <= 60 && (60 % outFps) == 0;
 
-    /** Apply the optimal panel refresh mode (60 Hz vs system default 120 Hz) for the active FPS cap. */
-    void applyDisplayRefresh() { applyDisplayRefresh(wants60Hz(titleId())); }
-
-    void applyDisplayRefresh(boolean want60) {
-        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
-        float want = want60 ? 60f : 0f;
+        android.view.Display d = getDisplay();
+        android.view.Display.Mode cur = d != null ? d.getMode() : null;
+        int curModeId = cur != null ? cur.getModeId() : 0;
+        float actualHz = cur != null ? cur.getRefreshRate() : 0f;
         int modeId = 0;
-        if (want60) {
-            android.view.Display d = getDisplay();
-            if (d != null) {
-                for (android.view.Display.Mode m : d.getSupportedModes()) {
-                    if (m.getRefreshRate() >= 59.0f && m.getRefreshRate() <= 61.0f) {
-                        android.view.Display.Mode cur = d.getMode();
-                        if (cur == null || (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight())) {
-                            modeId = m.getModeId();
-                            break;
-                        }
+        float wantHz = want60 ? 60f : 120f;
+        if (d != null) {
+            android.view.Display.Mode best = null;
+            float bestScore = Float.MAX_VALUE;
+            float maxHz = 0f;
+            android.view.Display.Mode maxMode = null;
+            for (android.view.Display.Mode m : d.getSupportedModes()) {
+                if (cur != null && (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight())) continue;
+                float hz = m.getRefreshRate();
+                if (hz > maxHz) { maxHz = hz; maxMode = m; }
+                if (want60) {
+                    if (hz >= 59.0f && hz <= 61.0f) {
+                        float sc = Math.abs(hz - 60.0f);
+                        if (sc < bestScore) { bestScore = sc; best = m; }
+                    }
+                } else {
+                    // Prefer 120 Hz when outFps <= 120 (divides 40, 60, and 120 cleanly); otherwise highest refresh available
+                    if (outFps <= 120 && hz >= 118.0f && hz <= 124.0f) {
+                        float sc = Math.abs(hz - 120.0f);
+                        if (sc < bestScore) { bestScore = sc; best = m; }
                     }
                 }
             }
+            if (best == null && !want60 && maxMode != null) best = maxMode;
+            if (best != null) {
+                modeId = best.getModeId();
+                wantHz = best.getRefreshRate();
+            }
         }
-        if (lp.preferredRefreshRate != want || lp.preferredDisplayModeId != modeId) {
-            lp.preferredRefreshRate = want;
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+        boolean changed = lp.preferredRefreshRate != wantHz || lp.preferredDisplayModeId != modeId;
+        if (changed) {
+            lp.preferredRefreshRate = wantHz;
             lp.preferredDisplayModeId = modeId;
             getWindow().setAttributes(lp);
+        }
+        String note = String.format(java.util.Locale.US,
+            "display refresh: target %d fps (cap %d, fg %s) -> requested %.2f Hz (mode %d), actual %.2f Hz (mode %d)",
+            outFps, cap, fgOn ? "on" : "off", wantHz, modeId, actualHz, curModeId);
+        if (changed || !note.equals(lastRefreshNote)) {
+            lastRefreshNote = note;
+            Native.note(note);
         }
     }
 

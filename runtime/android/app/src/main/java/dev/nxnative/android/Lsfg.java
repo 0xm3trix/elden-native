@@ -203,6 +203,7 @@ final class Lsfg {
             last[0] = m; last[1] = t;
             Native.note("frame generation: the screen now runs at up to " + maxHz(c) + " Hz: " + m + "x, target " + (t == 0 ? "fixed" : t + " fps"));
             push(c);
+            if (c instanceof GameActivity) ((GameActivity) c).applyDisplayRefresh();
         };
         android.database.ContentObserver obs = new android.database.ContentObserver(h) { @Override public void onChange(boolean self) { check.run(); } };
         try { c.getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor("peak_refresh_rate"), false, obs); } catch (RuntimeException e) { /* not watched: the display listener still is */ }

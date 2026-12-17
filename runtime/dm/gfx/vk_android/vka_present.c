@@ -790,29 +790,34 @@ static void suboptimal(void) {
 // rate has held that long. Donkey Kong Bananza's controller switches its interval 1 <-> 2 every few seconds on the phone (60 <-> 30 fps); following each switch sent the
 // Honor panel (LTPO) to 30 Hz and back: 24-46 changes to 30 Hz in a 3-minute run (stutter-agent base1 / base2), and the first frames at 60 after each were shown at 30 Hz
 // until the panel came back up, a hitch at every switch. With the panel held at 60 Hz a 30 fps stretch is shown by display timing, each image for two refreshes
-static void frame_rate(double period) {
+static int g_fps_req;   // requested panel hint Hz sent to ANativeWindow_setFrameRate (separate from target fps g_fps_set and actual panel g_refresh_ns)
+static void frame_rate(double period, int cap, int fg_on) {
     int fps = period > 0 ? (int)(1 / period + 0.5) : 0;
     if (fps < 10 || fps > 240 || !g_win) return;
     if (!VKA_ENV("DM_VK_FRAME_RATE", 1)) return;
-    {   static int top; static uint64_t top_t;   // the highest rate within the hold; when the game last ran at it
+    static int last_cap = -1, last_fg = -1;
+    int cfg_changed = (cap != last_cap || fg_on != last_fg);
+    {   static int top; static uint64_t top_t;   // the highest rate within the hold; reset immediately when cap or frame generation changes
         uint64_t now = now_ns(), hold = (uint64_t)VKA_ENV("DM_VK_FRAME_RATE_HOLD", 5000) * 1000000ull;
-        if (fps >= top || !hold || now - top_t > hold) { top = fps; top_t = now; }
+        if (cfg_changed || fg_on || fps >= top || !hold || now - top_t > hold) { top = fps; top_t = now; }
         fps = top;
     }
-    if (fps == g_fps_set) return;
+    // For rates > 60 fps or rates that do not divide 60 Hz cleanly (e.g. 40 fps = 3 refreshes at 120 Hz, 45 fps),
+    // request 120 Hz from SurfaceFlinger; for 60 Hz divisors (20/30/60 fps), request exact 60 Hz.
+    float win_fps = (fps > 60 || (fps > 0 && (60 % fps) != 0)) ? 120.0f
+                  : (fps > 0 && fps <= 60 && (60 % fps) == 0) ? 60.0f : (float)fps;
+    int req_hz = (int)(win_fps + 0.5f);
+    if (!cfg_changed && fps == g_fps_set && req_hz == g_fps_req) return;
+    last_cap = cap; last_fg = fg_on;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    // For rates > 60 fps or non-60Hz divisors of 120 Hz (e.g. 40 fps = 3 refreshes at 120 Hz), request 120 Hz
-    // from SurfaceFlinger; for 60 Hz divisors (20/30/60 fps), request exact 60 Hz so Android locks the panel's
-    // native 60 Hz mode instead of bouncing to 120 Hz; display timing paces exact frame holds either way.
-    float win_fps = (fps > 60 || (fps > 0 && (60 % fps) != 0 && (120 % fps) == 0)) ? 120.0f
-                  : (fps > 0 && fps <= 60 && (60 % fps) == 0) ? 60.0f : (float)fps;
     int r = set_rate ? set_rate(g_win, win_fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
-    if (win_fps != (float)fps) VLOG("window frame rate %d fps (panel hint %.0f Hz)%s", fps, win_fps, r ? " (not taken)" : "");
-    else VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
-    g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
+    double actual_hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0.0;
+    VLOG("window frame rate: target %d fps (cap %d, fg %s) -> requested %.0f Hz, actual panel %.2f Hz%s",
+         fps, cap, fg_on ? "on" : "off", win_fps, actual_hz, r ? " (not taken)" : "");
+    g_fps_set = fps; g_fps_req = req_hz; g_refresh_n = 1;   // the panel may switch within a few frames
 }
-void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
+void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_req ? g_fps_req : g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
 static int g_fg_on;   // frame generation on (present thread): its generated frames follow the panel's refresh (vka_framegen.c), so the refresh is read on while it runs
 static void refresh_poll(void) {
     if (!V.display_timing || !vk.vkGetRefreshCycleDurationGOOGLE) return;
@@ -993,7 +998,12 @@ static int present_one(const pq_item *it) {
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = it->fence ? 2 : 1, .pWaitSemaphores = ws, .pWaitDstStageMask = st,
                        .commandBufferCount = 1, .pCommandBuffers = &cb, .signalSemaphoreCount = 1, .pSignalSemaphores = &g_sdone[idx]};
     if (!it->fence) ti.waitSemaphoreValueCount = 1;
-    frame_rate(it->period); refresh_poll();
+    // Drive the window refresh request from the effective cap (when FG is off) or FG output period (when FG is on)
+    int dm_fps_cap_get(void) __attribute__((weak)), nxhost_fps_limit_get(void) __attribute__((weak));
+    int eff_cap = (&dm_fps_cap_get) ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
+    double rate_period = it->period;
+    if (!g_fg_on && eff_cap > 0 && 1.0 / (double)eff_cap > rate_period) rate_period = 1.0 / (double)eff_cap;
+    frame_rate(rate_period, eff_cap, g_fg_on); refresh_poll();
     // The frame done on the GPU before the queue lock is taken: a submission that waits for a timeline value still pending can block inside vkQueueSubmit until it is
     // signalled (Turnip on KGSL emulates timeline semaphores: 25-35 ms a frame with the lock held, so every replay submission behind it waited; Ocarina of Time's note).
     // The copy cannot start before the frame ends anyway; only a value already handed to the queue is waited for here (a later one is handled under the lock below)
@@ -1047,7 +1057,9 @@ static int present_one(const pq_item *it) {
     if (!r) {
         // The image's desired present time, chosen here, after the waits above (the frame's timeline value, a gate, the queue lock) and the submission: chosen before them
         // it could be past already when presented (a wait of up to the gate's 30 ms on Turnip), and a failed submission advanced the next frame's time
-        uint64_t want = 0, period = (uint64_t)((it->hold > 0 ? it->hold : it->period) * 1e9);
+        double base_p = it->hold > 0 ? it->hold : it->period;
+        if (!g_fg_on && eff_cap > 0 && (60 % eff_cap) != 0 && 1.0 / (double)eff_cap > base_p) base_p = 1.0 / (double)eff_cap;
+        uint64_t want = 0, period = (uint64_t)(base_p * 1e9);
         // With frame generation every image gets a time too, at least one refresh after the one before: a game frame and its generated frames are handed over back to back,
         // and with their hold under 1.5 refreshes (4x at 25 fps: 10 ms) they went out untimed, two landed in one refresh and the compositor dropped one (on the Portal
         // about 48 of 105 a second, mostly generated frames, so the screen showed little more than the game's own rate)
