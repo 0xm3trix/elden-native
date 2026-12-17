@@ -731,6 +731,16 @@ final class SidePanel extends FrameLayout {
             box.addView(DrsSlider.view(act, Prefs.drs(act, game()), drsHead::setText, i -> { Prefs.drs(act, game(), i); Native.drsSet(Prefs.DRS[i][0], Prefs.DRS[i][1]); }));
         }
 
+        android.widget.CheckBox bfg = new android.widget.CheckBox(act);
+        bfg.setText("Built-in 2x Frame Gen (Optical Flow)");
+        bfg.setChecked(Prefs.builtinFrameGen(act, game()));
+        bfg.setOnCheckedChangeListener((b, on) -> {
+            Prefs.builtinFrameGen(act, game(), on);
+            pushLiveEnv("DM_VK_FRAME_GEN", on ? "1" : "0");
+            refresh();
+        });
+        box.addView(bfg);
+        note("Zero-DLL Vulkan 2x optical-flow interpolation with HUD & menu protection (runs before Frame Warp; live in-game).");
         lsfgNow = Lsfg.rows(act, box, "", () -> { Lsfg.push(act); refresh(); });
 
         Profile prof = Profile.of(game());
@@ -790,6 +800,16 @@ final class SidePanel extends FrameLayout {
     /** Display: Resolution (a render_cfg game: Resolution alone), the picture (Fit / Stretch, size, position) and the overlay's items */
     private void display() {
         resolutionRow();
+
+        android.widget.CheckBox warp = new android.widget.CheckBox(act);
+        warp.setText("Frame Warp (camera reprojection)");
+        warp.setChecked(Prefs.frameWarp(act, game()));
+        warp.setOnCheckedChangeListener((b, on) -> {
+            Prefs.frameWarp(act, game(), on);
+            pushLiveEnv("DM_VK_FRAME_WARP", on ? "1" : "0");
+        });
+        box.addView(warp);
+        note("Late camera warp right before present; auto-bypasses on R3 lock-on & menus (live in-game).");
 
         picture();
 

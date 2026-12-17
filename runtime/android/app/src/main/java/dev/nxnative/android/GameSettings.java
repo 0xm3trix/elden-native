@@ -415,6 +415,9 @@ final class GameSettings {
             if (GameUpscaler.mode(a, id) == GameUpscaler.MODE_FSR)   // only with FSR 1 chosen
                 picture.add(new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.common_fsr_sharpness), v -> sharpness(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         }
+        picture.add(new Ui.Setting(a, R.drawable.er_frames, "Frame Warp (camera reprojection)", null)
+                .toggle(a, Prefs.frameWarp(a, id), (b, on) -> Prefs.frameWarp(a, id, on))
+                .says("Late camera warp before present; auto-bypasses on R3 lock-on & menus (live in-game).", "Off — standard presentation with no reprojection."));
         picture.add(new Ui.Setting(a, R.drawable.ic_display, Tx.s(R.string.common_display), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
@@ -449,6 +452,9 @@ final class GameSettings {
         // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
         speed.add(new Ui.Setting(a, R.drawable.er_chip, Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
                 .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
+        speed.add(new Ui.Setting(a, R.drawable.er_frames, "Built-in 2x Frame Gen (Optical Flow)", null)
+                .toggle(a, Prefs.builtinFrameGen(a, id), (b, on) -> Prefs.builtinFrameGen(a, id, on))
+                .says("Zero-DLL Vulkan 2x optical-flow interpolation with HUD & menu protection (live in-game).", "Off — native frames only."));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, R.drawable.er_chip, Tx.s(R.string.common_gpu_driver), v -> a.gpuDriver()).value(driverShort(a, id)).chevron(a)));
         if (BuildConfig.NX_LSFG) speed.add(new Ui.Setting(a, R.drawable.er_frames, Tx.s(R.string.settings_frame_generation),
                 v -> a.frameGen(again)).value(a.frameGenValue()).chevron(a));

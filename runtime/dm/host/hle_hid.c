@@ -49,14 +49,70 @@ static void shake_note(void) {
     if (on) { if (t >= atomic_load(&g_shake_end)) atomic_store(&g_shake_t0, t); atomic_store(&g_shake_end, UINT64_MAX); }
     else { uint64_t t0 = atomic_load(&g_shake_t0); atomic_store(&g_shake_end, t0 + ((t - t0) / SHAKE_CYCLE_NS + 1) * SHAKE_CYCLE_NS); }
 }
+// Lock-free camera input & bypass state for Asynchronous Reprojection (Frame Warp, vka_present.c)
+static _Atomic uint32_t g_warp_live_r, g_warp_game_r;
+static _Atomic uint64_t g_warp_input_ns, g_warp_game_ns;
+static _Atomic int g_warp_lockon, g_warp_menu, g_warp_menu_depth, g_warp_map, g_warp_panel;
+static uint32_t warp_pack_r(int32_t rx, int32_t ry) { return (uint32_t)(uint16_t)rx | ((uint32_t)(uint16_t)ry << 16); }
+static void warp_unpack_r(uint32_t v, float *rx, float *ry) {
+    *rx = (float)(int16_t)(v & 0xffffu) / (float)DM_STICK_MAX;
+    *ry = (float)(int16_t)((v >> 16) & 0xffffu) / (float)DM_STICK_MAX;
+}
+static void warp_note_input(uint64_t buttons, uint64_t old, int32_t rx, int32_t ry) {
+    uint64_t now = now_ns();
+    atomic_store_explicit(&g_warp_live_r, warp_pack_r(rx, ry), memory_order_relaxed);
+    atomic_store_explicit(&g_warp_input_ns, now, memory_order_relaxed);
+    uint64_t rise = buttons & ~old;
+    if (!rise) return;
+    int in_menu = atomic_load_explicit(&g_warp_menu, memory_order_relaxed);
+    int in_map = atomic_load_explicit(&g_warp_map, memory_order_relaxed);
+    if (rise & DM_BTN_PLUS) {
+        if (in_map) { atomic_store_explicit(&g_warp_map, 0, memory_order_relaxed); in_map = 0; }
+        else if (in_menu) { atomic_store_explicit(&g_warp_menu, 0, memory_order_relaxed); atomic_store_explicit(&g_warp_menu_depth, 0, memory_order_relaxed); in_menu = 0; }
+        else { atomic_store_explicit(&g_warp_menu, 1, memory_order_relaxed); atomic_store_explicit(&g_warp_menu_depth, 1, memory_order_relaxed); atomic_store_explicit(&g_warp_lockon, 0, memory_order_relaxed); in_menu = 1; }
+    }
+    if (rise & DM_BTN_MINUS) {
+        if (in_menu) { atomic_store_explicit(&g_warp_menu, 0, memory_order_relaxed); atomic_store_explicit(&g_warp_menu_depth, 0, memory_order_relaxed); in_menu = 0; }
+        else { int nm = !in_map; atomic_store_explicit(&g_warp_map, nm, memory_order_relaxed); if (nm) atomic_store_explicit(&g_warp_lockon, 0, memory_order_relaxed); in_map = nm; }
+    }
+    if (in_menu && (rise & DM_BTN_A)) {
+        int d = atomic_load_explicit(&g_warp_menu_depth, memory_order_relaxed);
+        if (d < 4) atomic_store_explicit(&g_warp_menu_depth, d + 1, memory_order_relaxed);
+    }
+    if ((in_menu || in_map) && (rise & DM_BTN_B)) {
+        if (in_map) { atomic_store_explicit(&g_warp_map, 0, memory_order_relaxed); in_map = 0; }
+        else {
+            int d = atomic_load_explicit(&g_warp_menu_depth, memory_order_relaxed) - 1;
+            if (d <= 0) { atomic_store_explicit(&g_warp_menu, 0, memory_order_relaxed); atomic_store_explicit(&g_warp_menu_depth, 0, memory_order_relaxed); in_menu = 0; }
+            else atomic_store_explicit(&g_warp_menu_depth, d, memory_order_relaxed);
+        }
+    }
+    if (!in_menu && !in_map && (rise & DM_BTN_RS)) {
+        // Stay cleanly bypassed while locked on until R3 is pressed again (or menu/map opens); never auto-unlock on stick flicks
+        int nl = !atomic_load_explicit(&g_warp_lockon, memory_order_relaxed);
+        atomic_store_explicit(&g_warp_lockon, nl, memory_order_relaxed);
+    }
+}
+void dm_warp_set_panel_bypass(int on) { atomic_store_explicit(&g_warp_panel, on ? 1 : 0, memory_order_relaxed); }
+void dm_warp_input_snapshot(dm_warp_input *out) {
+    if (!out) return;
+    warp_unpack_r(atomic_load_explicit(&g_warp_live_r, memory_order_relaxed), &out->rx, &out->ry);
+    warp_unpack_r(atomic_load_explicit(&g_warp_game_r, memory_order_relaxed), &out->game_rx, &out->game_ry);
+    out->input_ns = atomic_load_explicit(&g_warp_input_ns, memory_order_relaxed);
+    out->game_read_ns = atomic_load_explicit(&g_warp_game_ns, memory_order_relaxed);
+    out->bypass_lockon = atomic_load_explicit(&g_warp_lockon, memory_order_relaxed);
+    out->bypass_menu = atomic_load_explicit(&g_warp_menu, memory_order_relaxed) || atomic_load_explicit(&g_warp_map, memory_order_relaxed);
+    out->bypass_panel = atomic_load_explicit(&g_warp_panel, memory_order_relaxed);
+}
 void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));
+    warp_note_input(buttons, old, rx, ry);
     shake_note();
 }
 void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     if (p < 0 || p >= DM_PLAYERS) return;
     uint64_t old = atomic_exchange(&g_pad_btn[p], buttons); atomic_fetch_or(&g_pad_latch[p], buttons & ~old); atomic_store(&g_pad_axes[p], pack(lx, ly, rx, ry));
-    if (!p) shake_note();
+    if (!p) { warp_note_input(buttons, old, rx, ry); shake_note(); }
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
 static void script_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
@@ -538,6 +594,10 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     b &= 0xffffull;
     if (single_joy(shown)) b = single_joy_fold(shown, b, a);
     s->lx = a[0]; s->ly = a[1]; s->rx = a[2]; s->ry = a[3];
+    if (!pl) {
+        atomic_store_explicit(&g_warp_game_r, warp_pack_r(s->rx, s->ry), memory_order_relaxed);
+        atomic_store_explicit(&g_warp_game_ns, now_ns(), memory_order_relaxed);
+    }
     if (s->lx < -STICK_THRESH) b |= 1u << 16;
     if (s->ly > STICK_THRESH) b |= 1u << 17;
     if (s->lx > STICK_THRESH) b |= 1u << 18;
