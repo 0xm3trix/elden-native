@@ -774,7 +774,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
-        File folder = CheatsUi.folder(this, id), shipped = Cheats.packFile(packDir, build);
+        File folder = CheatsUi.folder(this, id), shipped = CheatsUi.extractBundled(this, id, packDir, build);
+        if (shipped == null) shipped = Cheats.packFile(packDir, build);
         try {
             List<Cheats.Entry> l = Cheats.install(shipped, folder, build, Prefs.cheatsOn(this, id));
             if (l == null) { unknownNotes.add("[nxlaunch] Cheats: no cheat file for build " + build + (shipped == null ? " in the pack (Prepare again brings the game's own) and none imported" : "")); return; }

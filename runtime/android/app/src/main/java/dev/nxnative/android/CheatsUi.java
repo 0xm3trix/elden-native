@@ -55,12 +55,30 @@ final class CheatsUi {
                 .value(n == 0 ? Tx.s(R.string.game_the_game_s_own) : Tx.n(R.plurals.game_own_and_imported, n, n)).note(a.getString(R.string.cheats_files_note)).chevron(a).sub());
     }
 
+    /** Extracts a bundled cheat file from APK assets (cheats/<titleId>/<build>.txt) into the pack if missing, so previously prepared packs get built-in cheats without re-running Prepare. */
+    static File extractBundled(Context c, String titleId, File packDir, String build) {
+        if (c == null || titleId == null || build == null) return null;
+        String asset = "cheats/" + titleId + "/" + build + ".txt";
+        try (InputStream in = c.getAssets().open(asset)) {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] tmp = new byte[4096]; int n;
+            while ((n = in.read(tmp)) > 0) buf.write(tmp, 0, n);
+            File dir = packDir != null ? new File(packDir, "cheats") : new File(folder(c, titleId), "bundled");
+            if (!dir.isDirectory() && !dir.mkdirs()) dir = new File(folder(c, titleId), "bundled");
+            if (!dir.isDirectory() && !dir.mkdirs()) return null;
+            File out = new File(dir, build + ".txt");
+            try (OutputStream os = new java.io.FileOutputStream(out)) { os.write(buf.toByteArray()); }
+            return out;
+        } catch (IOException ignored) { return null; }
+    }
+
     /** The Cheat files sheet: one line per file, a tap on an imported one offers Remove; then the three actions */
     static void sheet(MainActivity a, Game g, Runnable again) {
         File folder = folder(a, g.titleId);
         Set<String> builds = builds(g);
         String build = builds.isEmpty() ? null : builds.iterator().next();
-        File shipped = g.packDir != null ? Cheats.packFile(new File(g.packDir), build) : null;
+        File shipped = build != null ? extractBundled(a, g.titleId, g.packDir != null ? new File(g.packDir) : null, build) : null;
+        if (shipped == null && g.packDir != null) shipped = Cheats.packFile(new File(g.packDir), build);
         List<File> imported = Cheats.importedFiles(folder);
         List<String> items = new ArrayList<>();
         items.add(shipped != null ? a.getString(R.string.cheats_shipped, shipped.getName()) : a.getString(R.string.cheats_shipped_missing));
