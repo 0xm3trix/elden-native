@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -28,7 +31,7 @@ final class Lsfg {
 
     /** The places looked in, in order; then the app's own folders */
     static final String[] KNOWN = {"/storage/emulated/0/Documents/Emulation/bios/Lossless.dll", "/storage/emulated/0/Switch2/Lossless.dll", "/storage/emulated/0/Download/Lossless.dll"};
-    static final int[] FLOWS = {25, 50, 75, 100};
+    static final int[] FLOWS = {25, 50, 60, 75, 80, 100};
 
     /** The main screen's display modes in Hz (the game's window is on it), or null. What PanelRates offers frame generation's choices from */
     static float[] panelModes(Context c) {
@@ -54,13 +57,20 @@ final class Lsfg {
     static File privateCopy(Context c) { return new File(c.getFilesDir(), "lsfg/Lossless.dll"); }
 
     private static SharedPreferences prefs(Context c) { return Prefs.of(c); }
+    static boolean zero(Context c) { return prefs(c).getBoolean("zerofg", false); }
+    static boolean pacer(Context c) { return prefs(c).getBoolean("zeropacer", true); }
     static boolean on(Context c) { return prefs(c).getBoolean("lsfg", false); }
     /** The multiplier and target in use: the saved choice, or the nearest one the screen can show (the saved one stays, for a faster refresh setting later) */
-    static int multiplier(Context c) { return PanelRates.clamp(prefs(c).getInt("lsfg_mult", 2), multipliers(c)); }
-    static int target(Context c) { return PanelRates.clamp(prefs(c).getInt("lsfg_target", 0), targets(c)); }
+    static int multiplier(Context c) { return PanelRates.clamp(prefs(c).getInt(zero(c) ? "zero_mult" : "lsfg_mult", 2), multipliers(c)); }
+    static int target(Context c) { return zero(c) ? 0 : PanelRates.clamp(prefs(c).getInt("lsfg_target", 0), targets(c)); }
     /** Motion estimation resolution, % of the picture: 50 by default (at 1280x720 on an Adreno 740, 3x at the game's own 33 fps where 100 % was not worth one
      *  generated frame). The old Auto (0) was the full size: read as 100 */
-    static int flow(Context c) { int v = prefs(c).getInt("lsfg_flow", 50); return v <= 0 ? 100 : v; }
+    static int flow(Context c) {
+        int v = prefs(c).getInt("lsfg_flow", 50);
+        if (v == 0) return 100; // Legacy full-resolution option.
+        for (int scale : FLOWS) if (v == scale) return v;
+        return 50;
+    }
     /** The quality shader set (lsfg-vk's v3.1: more channels, about four times the GPU time) instead of performance; the host falls back to performance without it in the DLL */
     static boolean quality(Context c) { return prefs(c).getBoolean("lsfg_quality", false); }
 
@@ -121,8 +131,23 @@ final class Lsfg {
 
     /** The host's switches for a run (env.txt lines come after these and win) */
     static void env(Context c, List<String> env) {
+        // Both engines can be selected in the running game. Discover the optional
+        // DLL here, but leave decoding to the renderer when LSFG is first used.
         File dll = find(c);
+        env.add("DM_ZEROFG=" + (zero(c) ? 1 : 0));
+        env.add("DM_ZEROPACER=" + (pacer(c) ? 1 : 0));
+        if (zero(c)) note = pacer(c) ? "ZeroFG + ZeroPacer" : "ZeroFG";
         if (dll != null) env.add("DM_LSFG_DLL=" + dll.getPath());
+        if (dll != null && prefs(c).getBoolean("lsfg_npu", false)) {
+            File dir = new File(c.getFilesDir(), "lsfg/hexagon");
+            try (InputStream in = c.getAssets().open("lsfg/libthorflow_skel.so")) {
+                copy(in, new File(dir, "libthorflow_skel.so"));
+                env.add("DM_LSFG_DSP_DIR=" + dir.getAbsolutePath());
+                env.add("DM_LSFG_BACTERIA=" + (prefs(c).getBoolean("lsfg_bacteria", false) ? 1 : 0));
+            } catch (IOException e) {
+                android.util.Log.w("LSFG", "Hexagon engine unavailable", e);
+            }
+        }
         env.add("DM_LSFG=" + (on(c) ? 1 : 0));
         env.add("DM_LSFG_MULT=" + multiplier(c));
         env.add("DM_LSFG_TARGET=" + target(c));
@@ -144,10 +169,17 @@ final class Lsfg {
         return g;
     }
 
+    static RadioGroup engines(Context c, Runnable refresh) {
+        return choice(c, new int[]{0, 1}, zero(c) ? 1 : 0, new String[]{"LSFG", "ZeroFG"}, v -> {
+            prefs(c).edit().putBoolean("zerofg", v == 1).apply();
+            refresh.run();
+        });
+    }
+
     /** The settings rows (main screen dialog and the in-game panel); apply runs after each change (in game: Native.frameGenSet). Returns the status line (null without LSFG in this build) */
     static TextView rows(Context c, LinearLayout box, String status, Runnable apply) {
         TextView head = new TextView(c);
-        head.setText(Tx.s(R.string.game_frame_generation_lossless_scaling_yo));
+        head.setText(Tx.s(zero(c) ? R.string.zero_description : R.string.game_frame_generation_lossless_scaling_yo));
         head.setPadding(0, 24, 0, 0);
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(Tx.s(R.string.game_not_in_this_build_built)); box.addView(t); return null; }
@@ -155,9 +187,17 @@ final class Lsfg {
         // target the multiplier follows the target)
         LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c);
         opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL);
-        Runnable vis = () -> { opts.setVisibility(on(c) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); };
+        LinearLayout protection = new LinearLayout(c);
+        protection.setOrientation(LinearLayout.VERTICAL);
+        Runnable vis = () -> {
+            opts.setVisibility(on(c) ? View.VISIBLE : View.GONE);
+            fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE);
+            boolean tier2 = prefs(c).getBoolean("lsfg_npu", false) && target(c) == 0 &&
+                            multiplier(c) == 2 && !quality(c);
+            protection.setVisibility(tier2 ? View.VISIBLE : View.GONE);
+        };
         CheckBox on = new CheckBox(c);
-        on.setText(Tx.s(R.string.game_frame_generation_lsfg));
+        on.setText(Tx.s(zero(c) ? R.string.zero_enable : R.string.game_frame_generation_lsfg));
         on.setChecked(on(c));
         on.setOnCheckedChangeListener((b, v) -> { prefs(c).edit().putBoolean("lsfg", v).commit(); vis.run(); apply.run(); });
         box.addView(on);
@@ -170,25 +210,99 @@ final class Lsfg {
         String[] tl = new String[tv.length], ml = new String[mv.length];
         for (int i = 0; i < tv.length; i++) tl[i] = tv[i] == 0 ? Tx.s(R.string.game_fixed) : String.valueOf(tv[i]);
         for (int i = 0; i < mv.length; i++) ml[i] = mv[i] + "x";
+        if (zero(c)) {
+            TextView title = new TextView(c);
+            title.setText(Tx.s(R.string.game_frames_per_game_frame));
+            opts.addView(title);
+            opts.addView(choice(c, mv, multiplier(c), ml, v -> {
+                prefs(c).edit().putInt("zero_mult", v).apply();
+                apply.run();
+            }));
+            CheckBox pacing = new CheckBox(c);
+            pacing.setText("ZeroPacer");
+            pacing.setChecked(pacer(c));
+            pacing.setOnCheckedChangeListener((b, enabled) -> prefs(c).edit().putBoolean("zeropacer", enabled).apply());
+            opts.addView(pacing);
+            TextView hint = new TextView(c);
+            hint.setText(Tx.s(R.string.zero_pacer_hint));
+            hint.setTextSize(12);
+            opts.addView(hint);
+            box.addView(opts);
+            vis.run();
+            return st;
+        }
         TextView l2 = new TextView(c); l2.setText(Tx.s(R.string.game_target_frame_rate)); opts.addView(l2);
         opts.addView(choice(c, tv, target(c), tl, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
         TextView l1 = new TextView(c); l1.setText(Tx.s(R.string.game_frames_per_game_frame)); fixed.addView(l1);
-        fixed.addView(choice(c, mv, multiplier(c), ml, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); apply.run(); }));
+        fixed.addView(choice(c, mv, multiplier(c), ml, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); vis.run(); apply.run(); }));
         opts.addView(fixed);
         if (hz > 0 && (mv.length < PanelRates.MULTS.length || tv.length < PanelRates.TARGETS.length + 1)) {
             TextView lim = new TextView(c); lim.setText(Tx.s(R.string.game_lsfg_screen_limit, hz)); lim.setTextSize(12); opts.addView(lim);
         }
         TextView l3 = new TextView(c); l3.setText(Tx.s(R.string.game_motion_estimation_resolution_lower_i)); opts.addView(l3);
-        opts.addView(choice(c, FLOWS, flow(c), new String[]{"25%", "50%", "75%", "100%"}, v -> { prefs(c).edit().putInt("lsfg_flow", v).commit(); apply.run(); }));
+        // A single row of six radio buttons clips in the landscape side panel.
+        String[] scales = new String[FLOWS.length];
+        int selected = 0, current = flow(c);
+        for (int i = 0; i < FLOWS.length; i++) {
+            scales[i] = FLOWS[i] + "%";
+            if (FLOWS[i] == current) selected = i;
+        }
+        Spinner scale = new Spinner(c);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(c, android.R.layout.simple_spinner_item, scales);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        scale.setAdapter(adapter);
+        scale.setSelection(selected);
+        scale.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                if (flow(c) == FLOWS[index]) return;
+                prefs(c).edit().putInt("lsfg_flow", FLOWS[index]).commit();
+                apply.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        opts.addView(scale);
+        TextView hint = new TextView(c);
+        hint.setText(Tx.s(R.string.game_lsfg_flow_hint));
+        hint.setTextSize(12);
+        opts.addView(hint);
+        try (InputStream ignored = c.getAssets().open("lsfg/libthorflow_skel.so")) {
+            CheckBox npu = new CheckBox(c);
+            npu.setText(Tx.s(R.string.game_lsfg_npu));
+            npu.setChecked(prefs(c).getBoolean("lsfg_npu", false));
+            npu.setOnCheckedChangeListener((b, checked) -> {
+                prefs(c).edit().putBoolean("lsfg_npu", checked).apply();
+                vis.run();
+            });
+            opts.addView(npu);
+            TextView npuHint = new TextView(c);
+            npuHint.setText(Tx.s(R.string.game_lsfg_npu_hint));
+            npuHint.setTextSize(12);
+            opts.addView(npuHint);
+            CheckBox hud = new CheckBox(c);
+            hud.setText(Tx.s(R.string.game_lsfg_bacteria));
+            hud.setChecked(prefs(c).getBoolean("lsfg_bacteria", false));
+            hud.setOnCheckedChangeListener((b, checked) ->
+                    prefs(c).edit().putBoolean("lsfg_bacteria", checked).apply());
+            protection.addView(hud);
+            TextView detail = new TextView(c);
+            detail.setText(Tx.s(R.string.game_lsfg_bacteria_hint));
+            detail.setTextSize(12);
+            protection.addView(detail);
+            opts.addView(protection);
+        } catch (IOException ignored) { /* Optional Hexagon module absent. */ }
         TextView l4 = new TextView(c); l4.setText(Tx.s(R.string.game_lsfg_shaders)); opts.addView(l4);   // the shader set (lsfg_chain.c: performance or quality)
         opts.addView(choice(c, new int[]{0, 1}, quality(c) ? 1 : 0, new String[]{Tx.s(R.string.game_performance), Tx.s(R.string.game_lsfg_quality)},
-                            v -> { prefs(c).edit().putBoolean("lsfg_quality", v == 1).commit(); apply.run(); }));
+                            v -> { prefs(c).edit().putBoolean("lsfg_quality", v == 1).commit(); vis.run(); apply.run(); }));
         box.addView(opts);
         vis.run();
         return st;
     }
 
-    static void push(Context c) { Native.frameGenQuality(quality(c)); Native.frameGenSet(on(c), multiplier(c), target(c), flow(c)); }
+    static void push(Context c) {
+        Native.frameGenConfigure(zero(c), on(c), multiplier(c), target(c), flow(c), quality(c));
+    }
+
+    static boolean available(Context c) { return looksLikeDll(privateCopy(c)); }
 
     /**
      * While the game runs (GameActivity.hostSetup to onDestroy): the multiplier and target in use follow the screen. A saved 4x held to 2x on a screen at 60 Hz stayed 2x

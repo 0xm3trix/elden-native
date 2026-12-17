@@ -2,11 +2,191 @@
 
 ## Standalone Play APK
 
+### ZeroFG and ZeroPacer on Android
+
+The standalone build uses the engine, headers and precompiled shaders from
+[ZeroFG 1.3.0](https://github.com/hy300leosquizz-ctrl/ZeroFG/tree/1e4b887c535d68d94051a9603026d04f60994e0b)
+in `runtime/dm/third_party/zerofg`. The same build switch as LSFG includes
+both engines. ZeroFG uses Vulkan and requires no DLL or Hexagon module.
+
+1. Open **Performance → Frame generation**, select **ZeroFG**, enable frame
+   generation and select **2×**. Leave **ZeroPacer** checked. Launch at 30 FPS
+   on a 60 Hz panel. The engine can also be switched in-game. Changes to
+   ZeroPacer, Snapdragon NPU and BacterIA take effect on the next launch.
+2. Check the game log for `ZeroFG 1.3.0` and `ZeroPacer on`. After 300 frames,
+   check how many frames used display timestamps. Without timing feedback,
+   the renderer falls back to evenly spaced interpolation phases.
+3. Load the Stormveil gate save. Check that the HUD shows **ZeroFG** when
+   generating and **ZeroFG idle** during warm-up or when no interpolation
+   is scheduled. Pan the camera and compare the log with SurfaceFlinger.
+4. Quit normally. Repeat with ZeroPacer off to check fixed interpolation.
+5. With a valid Lossless.dll installed, start with ZeroFG. During gameplay
+   open **Performance → Frame generation** and select **LSFG**. Check the
+   HUD and performance status and verify the saved LSFG flow, shader and
+   NPU settings. Switch to ZeroFG and back again without restarting. Check
+   that the log records each engine change and that the shader library is
+   decoded only once. Quit and confirm the launcher retained the last choice.
+6. Without Lossless.dll, the in-game LSFG option should be disabled and
+   ZeroFG should remain available.
+
+For standalone timing checks, compile `tools/inline_pacer_check.cc` in the
+ZeroFG directory with C++20 and the engine's `include` directory. The NDK
+arm64 build passed on the REDMAGIC 11S Pro.
+
+### Snapdragon LSFG at Stormveil, 16 December 2026
+
+For the NPU build with BacterIA, use the [DroidDeck DSP pin](https://github.com/Droid-Deck/DroidDeck/blob/174833df740d93871a39d3d227bb2993a79a392f/tools/lsfg-npu/release.env).
+In Ubuntu 24.04 or WSL with clang-18, lld-18 and binutils installed, run
+these commands from the checkout root.
+
+```bash
+set -e
+mkdir -p draft/hexagon-src
+curl -fsSL https://github.com/daniel-h-0/lsfg-hexagon/archive/a931d0b05e6b8ed8520fa049ba0417f491e493a2.tar.gz -o draft/hexagon.tar.gz
+echo 'ca91f980f6fdb04d1bd0b4856ce9f43c446df728ada94dc1170fb30c5367b8cf  draft/hexagon.tar.gz' | sha256sum -c -
+tar -xzf draft/hexagon.tar.gz --strip-components=1 -C draft/hexagon-src
+CLANG=clang++-18 LLD=ld.lld-18 bash draft/hexagon-src/build_dsp.sh draft/hexagon-out
+echo '9f5082b66836784283cbe0d3f289b2db37c57c5e740b84474a74aaa4678eb539  draft/hexagon-out/libthorflow_skel.so' | sha256sum -c -
+cp draft/hexagon-out/libthorflow_skel.so draft/
+```
+
+Run `python build-standalone.py` on Windows. The builder checks the DSP
+library again. Omit `draft/libthorflow_skel.so` for a GPU-only build.
+
+#### HUD protection (BacterIA)
+
+With LSFG, Fixed 2×, Performance and Snapdragon NPU selected, turn on
+**HUD protection (BacterIA)** and relaunch. Confirm the log reports
+`BacterIA enabled` and a 120-frame average. The option defaults off.
+If the DSP lacks support, either dimension is not divisible by four, or
+the estimated work exceeds 80% of the frame interval, LSFG continues
+without HUD protection. The app overlay is drawn after interpolation.
+
+At Stormveil with 1080p output and 50% flow, 120-frame DSP averages
+were about 12.5 ms with protection and 9.6 ms without. Three early
+camera pans measured 50.7, 50.7 and 32.2 displayed FPS. After disabling
+and re-enabling protection, each set of three pans measured about 60 FPS.
+These short runs do not isolate the cause of the early dips.
+
+#### Baseline before adding HUD protection
+
+1. Import your own `Lossless.dll`. In **Performance → Frame generation**,
+   select fixed 2×, Performance, 50% flow and **Use Snapdragon NPU (experimental)**.
+   Launch at 1920×1080 with a 30 FPS cap. Adaptive mode, Quality, higher
+   multipliers and resolutions above 1080p use the GPU.
+2. Confirm the NPU path and 960×540 flow resolution in the performance panel.
+   Pan left and right at the Stormveil gate. Compare native FPS in the log
+   with actual presentation timestamps from SurfaceFlinger for the game surface.
+3. On the REDMAGIC 11S Pro at 60 Hz, four consecutive 60-interval samples
+   after a fresh launch measured 54.58, 60.03, 60.04 and 60.04 displayed FPS
+   at 30 native FPS. The first sample missed six refreshes. Scheduling two
+   refreshes later may add input latency. These short samples do not measure
+   sustained performance or end-to-end latency.
+
+#### Regression check for slow loads with 2× NPU generation
+
+Use the settings above. From a fresh launch, choose Continue, wait at the
+gate for 20 seconds, then use System → Quit Game and repeat Continue.
+Leave LSFG enabled throughout. Check that native FPS recovers to about 30
+after each load. The previous build stayed near 23 FPS after loading.
+With the frame pair scheduled from the target period, the first run went
+from 28.1 to 30.0 native FPS and the second from 29.4 to 30.2. SurfaceFlinger
+measured 50.4 FPS early in the first run and 58.1–60.0 during camera pans.
+
+### Stormveil render area and submission tests, 16 December 2026
+
+The REDMAGIC 11S Pro ran Turnip Gen8 V39 at 1080p Dynamic with native frames, 60 FPS timing and a temporary 60 FPS cap. The saved 30 FPS cap and frame generation preference were overridden per launch. The camera stayed at the castle gate. Each render-area variant used eight interleaved 112-frame captures. Display rates come from separate SurfaceFlinger samples immediately before each capture.
+
+| Passes bounded by the viewport | GPU ms/frame | Native FPS | Displayed FPS | Frame p95 |
+| --- | ---: | ---: | ---: | ---: |
+| None | 27.24 | 30.09 | 30.02 | 34.93 ms |
+| Geometry with three or more colors and depth | 27.22 | 30.00 | 29.99 | 34.98 ms |
+| Color and depth | 27.22 | 29.99 | 29.96 | 34.89 ms |
+| All eligible color passes | 27.19 | 30.04 | 30.02 | 34.98 ms |
+
+The test restricted the area only for eligible filled triangles with no pending clears and reopened the pass for a draw that could reach outside it. A separate GPU profile confirmed a 1408×800 render area on the 1920×1080 geometry targets. The six-color pass still took about 4.5 ms. The trial code was removed.
+
+In a separate 36-capture run, 16 submission slots initially appeared faster than 12. Reducing the depth back to 12 also reached 33 FPS when the renderer switched from about 149 to 134 passes per frame. The follow-up showed frequent long frames at depths 16 and 17. Compare matched workloads within short time windows. Even with the camera fixed, draw counts, passes and GPU times changed over longer runs.
+
+### Stormveil presentation trials, 16 December 2026
+
+At the gate on the REDMAGIC 11S Pro, Turnip Gen8 V39 exposed one graphics queue. The display ran at 60.05 Hz. Both tests used native frames, 1080p output, dynamic scene resolution, 60 FPS timing and a temporary 60 FPS cap. Each setting had two 96-frame captures in opposite sweep orders.
+
+- Waiting for the copy fence outside the queue lock with budgets of 0, 4, 8, 12 and 16 ms produced 30.00–30.02 FPS. The 12 ms budget reduced time inside the present call from about 10.7 to 6.3 ms, but the wait moved earlier in the frame.
+- FIFO and MAILBOX, each with the minimum requested image count and one extra requested image, produced 30.02–30.19 FPS in the renderer. Android allocated 4–6 images. Both MAILBOX requests yielded five images during the sweep. GPU time averaged 27.16–27.32 ms per frame.
+- A separate SurfaceFlinger check sampled the last 40 display intervals after each mode settled, starting and ending with FIFO. All five samples measured 30.02 FPS. Initial mode-switch traces contained gaps and were excluded from this check.
+
+Neither trial improved sustained display throughput. The trial code was removed. A 60 FPS target allows 16.67 ms per frame, so the measured GPU work alone exceeds the budget by about 10.5 ms.
+
+### Stormveil vertex shader trial, 16 December 2026
+
+On the REDMAGIC 11S Pro with Turnip Gen8 V39, the local test switched between four pipelines for vertex shader `af8212f15c985365`. Output stayed at 1080p with dynamic scene resolution, native frames, 60 FPS timing and a temporary 60 FPS cap. The camera stayed at the gate. Both sweeps followed 0, 1, 2, 3, 3, 2, 1, 0. Each row covers 192 frames with profiling off and 24 separate timestamp profiles of the 4096×4096 depth pass.
+
+| Variant | Depth pass mean | GPU ms/frame | Native FPS | Frames over 40 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 0 Original | 4.282 ms | 27.33 | 29.96 | 1 |
+| 1 Three aligned vector reads for twelve matrix components | 4.213 ms | 27.29 | 30.03 | 3 |
+| 2 Signed division by 13 after the original integer multiply | 4.241 ms | 27.13 | 29.96 | 4 |
+| 3 Both changes | 4.257 ms | 27.42 | 29.99 | 7 |
+
+All variants passed SPIR-V validation and the device logged the expected vertex input conversion (unsigned mask 0x2). A host check of the original quotient calculation covered magnitudes 0 through 2³¹. The matrix indexing check covered 100,007 inputs including wraparound. No variant showed a meaningful frame rate gain. The test hooks and replacement modules are excluded from the app.
+
+Use `python gpu-steps.py draft/gpu-gate-03/game.log --compare DM_ER_VERTEX_TRIAL --target "4096x4096x1 d:124"` for the local trace. Use `python frame-report.py draft/gpu-gate-03/game.log` for the unprofiled captures. For other trials, substitute a live switch from the log and an exact pass label. The comparison matches switch changes to GPU frame numbers because the timing records arrive later. Frames without the pass contribute zero to the mean.
+
+### Stormveil reflection and depth tests, 16 December 2026
+
+With the gate in view, set `DM_VK_BIND_LOG=51a67c67f88d8708,d786007768e70bee,612ec2159ad1daeb` briefly and clear it. Run `python gpu-steps.py <log> --bindings` on the log from one launch. The report compares image serials across bindings. The log samples only the first 12 matching draws and 12 dispatches. An empty report cannot establish independence.
+
+Compute shader `51a67c67f88d8708` used changing input cubemaps and bound serial 1496 for writing at slots 3–9. Slot 10 was unbound. Fragment shader `d786007768e70bee` sampled the same 64×64 cubemap at binding 269 through a different texture ID. Preserve the alternating order to avoid overwriting results before a draw uses them.
+
+Five complete depth passes in the first trace each had 418 draws whose viewports fit in the upper half of the 4096×4096 target. A local Turnip trial bounded the render area to 4096×2048 for compatible triangle draws. GPU timestamps confirmed the smaller area. The median pass took 3.965 ms at full size (27 observations) and 3.966 ms at half size (20 observations). The trial code was removed. The profiler now includes the render area when it differs from the target size.
+
+Each row below combines two 96-frame captures with profiling off, in A/B/B/A order within each comparison. The scene workload varied over time. Compare within each pair only. Output stayed at 1080p with dynamic rendering, native frames and a temporary 60 FPS cap.
+
+| Trial | FPS | GPU ms/frame | Frames over 40 ms |
+| --- | ---: | ---: | ---: |
+| Original depth area | 33.04 | 27.91 | 2 |
+| Upper half | 33.10 | 27.92 | 1 |
+| Instancing off | 29.96 | 30.98 | 1 |
+| Instancing on | 28.95 | 31.81 | 10 |
+
+In seven later single-draw profiles, vertex shader `af8212f15c985365` led the estimates at 2.08 ms and 2.49 million submitted vertices per frame. Inspect vertex processing for this shader before making further changes to the depth target.
+
+### Stormveil gate GPU profile, 16 December 2026
+
+The REDMAGIC 11S Pro used Turnip Gen8 V39, 1920×1080 output, dynamic scene resolution, 60 FPS timing and no frame generation. The initial 112-frame capture averaged 30.00 FPS and 27.49 ms GPU time. Leave profiling off for performance comparisons.
+
+Set `DM_VK_GPUPROF_LIST=1` and `DM_VK_GPUPROF=20` briefly, then return both to zero. Run `python gpu-steps.py <log> --work` to separate graphics steps from those containing both draws and compute dispatches. Add `--site` to identify the line that ended each step. Nine complete frames averaged 26.62 ms of profiled GPU work. Target sizes describe allocations and can exceed the active viewport.
+
+| Target group | GPU ms/frame | Steps/frame |
+| --- | ---: | ---: |
+| Two 1080p color targets plus depth, draws only | 3.82 | 8.8 |
+| Six 1080p color targets plus depth, draws only | 3.69 | 1.7 |
+| Two 1080p color targets plus depth, draws and compute together | 2.97 | 19.7 |
+| 4096×4096 depth only | 2.67 | 1.0 |
+
+The mixed group repeatedly alternates compute shader `51a67c67f88d8708` with draws. Check the buffers each draw consumes before trying to combine passes. The measured time includes all work in those steps. A separate eight-frame split profile identified vertex shader `af8212f15c985365` with about 2.05 million vertices per listed frame. Splitting changes pass costs and the camera differed between runs.
+
+In a 12, 14, 16, 16, 14, 12 submission depth sweep, each setting covered 200 frames. The respective means were 33.07, 33.21 and 31.73 FPS with 0, 4 and 9 frames over 40 ms. Keep 12. Changing the submission threshold from 256 to 128 draws moved the mean from 32.88 to 33.05 FPS.
+
+The pacing trial checks the active cap every frame. Verify the log shows adaptive pacing enabled at explicit 60 and at the panel's 60 (stored as 0), then disabled at 30. In the second gate view, two captures per setting averaged 30.05 FPS enabled and 30.01 disabled over 220 frames each. Six frames exceeded 40 ms enabled versus zero disabled. Recheck latency before release. A separate 200-frame comparison of presentation prewait off/on gave 30.00/30.46 FPS and 46.07/51.42 ms at the 99th percentile. No tuning defaults changed.
+
+### PR #14 local trial, 16 December 2026
+
+The REDMAGIC 11S Pro ran the Stormveil Castle gate scene with a stationary camera, Turnip Gen8 V39, 1920×1080 output, native frames, 60 FPS timing and a temporary 60 FPS cap. Both runs used `DM_VK_PRESENT_PREWAIT=0`, `DM_ER_POOL_2032=1` and `DM_ER_RGBA8_FMTLIST=1`. The runtime confirmed modes 4 and 13 and the 656 + 2032 MiB split. The original fog fix stayed enabled.
+
+| Submission depth | Four complete five-second samples (FPS) | Mean FPS | Median GPU time range |
+| --- | --- | --- | --- |
+| 24 | 31.4, 31.2, 31.5, 29.9 | 31.0 | 27.5–28.0 ms |
+| 12 | 32.8, 32.9, 32.9, 33.0 | 32.9 | 28.1–28.2 ms |
+
+Change `DM_VK_SUBMIT_DEPTH` live and exclude the interval spanning each change. Depth 24 eliminated the measured command buffer slot wait but gave no FPS gain. Keep 12 as the default. This comparison isolates depth only. Test the pool split through the Torrent cutscene and the format list on an Adreno 830 before drawing conclusions about those changes.
+
 ### Experimental 60 FPS timing
 
-In **Performance → Speed**, enable **60 FPS timing** and restart the game. Leave the separate frame rate cap at 60 fps. The switch defaults to off. On Tarnished Edition 1.0.1 it changes mode 13 from 25 ms to the game's 16.67 ms timing in the loaded image. It leaves the other modes alone.
+In **Performance → Speed**, enable **60 FPS timing** and restart the game. Leave the separate frame rate cap at 60 fps. The switch defaults to off. On Tarnished Edition 1.0.1 the PR #14 trial uses the game's 16.67 ms timing for modes 4 and 13, normally 33.33 and 25 ms. Check game speed in combat and cutscenes as well as the play timer. Disabling the switch and restarting restores both original values.
 
-On the REDMAGIC with 1080p output, Dynamic rendering and frame generation off, the title screen went from 40 to 60 FPS. A copied save in Limgrave still ran around 30 FPS with 26–30 ms of GPU work in typical frames. The play timer advanced 60 seconds over 60.4 seconds of wall time. This checks the timer only. Combat and cutscene timing still need testing.
+The earlier mode 13 only test on the REDMAGIC used 1080p output, Dynamic rendering and frame generation off. The title screen went from 40 to 60 FPS. A copied save in Limgrave still ran around 30 FPS with 26–30 ms of GPU work in typical frames. The play timer advanced 60 seconds over 60.4 seconds of wall time. This checks the timer only.
 
 ### Limgrave frame pacing
 
@@ -95,7 +275,7 @@ The Qualcomm system driver (181736 log) rendered full-screen fog in gameplay. DM
 
 ### 2026-12-14 native rendering tests
 
-Rebuild with `python build-standalone.py`. The title profile sets a 60 FPS ceiling. Turnip Gen8 V39 and SGSR1 stayed selected, with DM_LSFG=0. The final APK uses 12 Vulkan submission slots for this title. The live DM_VK_SUBMIT_DEPTH override accepts 8 through 12, with 8 as the original baseline.
+Rebuild with `python build-standalone.py`. The title profile sets a 60 FPS ceiling. Turnip Gen8 V39 and SGSR1 stayed selected, with DM_LSFG=0. The default is 12 Vulkan submission slots for this title. The live DM_VK_SUBMIT_DEPTH override accepts 8 through 24 in the PR #14 trial, with 8 as the original baseline.
 
 The Stormveil Castle hallway used a 1920×1080 output on the 2688×1216 display. Main geometry draws used 1172×660 and 1152×648 viewports in two samples. These are snapshots of dynamic resolution. The 1536×864 initialization message alone does not identify the gameplay viewport.
 
@@ -120,6 +300,12 @@ For development only, python build-standalone.py rebuilds this APK from the modi
 ## Earlier PC-prepared test APK
 
 The following historical notes describe the removed debug app dev.nxnative.android. That APK required the separate PC-prepared pack and the original .nup. Its on-device packer was disabled.
+
+## Fog beyond the portcullis
+
+On the REDMAGIC 11S Pro with Turnip Gen8 V39, face the raised gate from the torchlit corridor. Watch the moving mist against the dark arch for several seconds with the camera stationary. Dropping domain shader `d82a5fa29c084adf` removed the fog. Its hull `6f3aed12098ea642` writes four outer and two inner levels, while the cached domain declares triangles. The fallback selects quads only for the four listed soft particle pairs when no mode is supplied.
+
+In the same session, `DM_ER_FOG_QUADS=0` reproduced hard diagonal cuts and `DM_ER_FOG_QUADS=1` (default) restored continuous moving fog. Look for `patch draw: size 1 mode 0x49` on this pair. Three 84-frame captures without screen recording measured 22.73 FPS on, 22.69 off and 22.88 on with the phone warm. This scene verifies the fog pair. The other three pairs have the same shader mismatch but were not visually isolated.
 
 ## Site of Grace
 

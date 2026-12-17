@@ -3,6 +3,12 @@
 Banana Native (the Android launcher in `android/app` and the host it builds, `libnxhost.so`) is based on [nxnative](https://github.com/seedds/nxnative) by seedds,
 which is MIT-licensed ([LICENSE](../LICENSE)).
 
+[ZeroFG](https://github.com/hy300leosquizz-ctrl/ZeroFG) provides GPU frame generation and the inline pacer.
+Copyright 2026 hy300leosquizz and the ZeroFG contributors. Version 1.3.0
+(`1e4b887c535d68d94051a9603026d04f60994e0b`) is used under the
+[Apache License 2.0](../dm/third_party/zerofg/LICENSE).
+The adapter follows the integration in [DroidDeck](https://github.com/Droid-Deck/DroidDeck/tree/174833df740d93871a39d3d227bb2993a79a392f/app/src/main/cpp/waylandcomp/src).
+
 **The Android build that includes LSFG is GPL-3.0-or-later.** By default the host links Lossless Scaling frame generation, a C port of
 [Eden](https://git.eden-emu.dev/eden-emu/eden)'s implementation (itself based on [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk)), in
 [`dm/gfx/vk_android/lsfg`](../dm/gfx/vk_android/lsfg/LICENSE.md), licensed GPL-3.0-or-later. An APK or `libnxhost.so` built with it is therefore distributed as a

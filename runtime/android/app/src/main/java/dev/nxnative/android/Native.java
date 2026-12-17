@@ -101,6 +101,7 @@ final class Native {
     static native int overlayState();
 
     /** Frame generation's settings for the next frames (nxhost_framegen_set): on, images per game frame 2..4, target rate (0 = fixed), flow scale % (0 = auto). */
+    static native void frameGenConfigure(boolean zero, boolean on, int multiplier, int targetRate, int flowPct, boolean quality);
     static native void frameGenSet(boolean on, int multiplier, int targetRate, int flowPct);
     /** Frame generation's shader set (nxhost_framegen_quality): true quality, false performance; the chain is made again at the next frame. */
     static native void frameGenQuality(boolean quality);

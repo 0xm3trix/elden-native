@@ -76,8 +76,16 @@ file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX
 # (android/README.md, android/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build"
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
 if(NX_LSFG)
+  enable_language(CXX)
+  set(ZEROFG_VULKAN_HEADERS_DIR "${TP}/vulkan-headers/include" CACHE PATH "")
+  set(ZEROFG_PREBUILT_SHADERS ON CACHE STRING "")
+  add_subdirectory(${TP}/zerofg zerofg)
+  target_sources(zerofg PRIVATE ${GFX}/vk_android/lsfg/zero.cpp)
+  target_compile_options(zerofg PRIVATE -fvisibility=hidden -O2)
   file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
-  list(APPEND GFX_C ${LSFG_C})
+  file(GLOB HEXAGON_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/hexagon/*.c)
+  set_source_files_properties(${HEXAGON_C} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  list(APPEND GFX_C ${LSFG_C} ${HEXAGON_C})
 endif()
 
 # libvpx (VP8 / VP9 movies), as the Makefile builds it: its arm64 configuration is plain NEON C
@@ -127,6 +135,9 @@ function(nxhost_add tgt game)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS -O2)
   target_link_options(${tgt} PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
+  if(NX_LSFG)
+    target_link_libraries(${tgt} PRIVATE zerofg)
+  endif()
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
 endfunction()
 

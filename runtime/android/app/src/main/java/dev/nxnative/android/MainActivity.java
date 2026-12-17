@@ -873,7 +873,7 @@ public final class MainActivity extends Activity {
     }
 
     String frameGenValue() {
-        return !BuildConfig.NX_LSFG ? Tx.s(R.string.home_not_in_this_build) : Lsfg.on(this) ? Tx.s(R.string.home_on_multiplier, Lsfg.multiplier(this)) + (Lsfg.find(this) == null ? Tx.s(R.string.home_lossless_dll_missing) : "") : Tx.s(R.string.game_off);
+        return !BuildConfig.NX_LSFG ? Tx.s(R.string.home_not_in_this_build) : Lsfg.on(this) ? (Lsfg.zero(this) ? "ZeroFG · " : "") + Tx.s(R.string.home_on_multiplier, Lsfg.multiplier(this)) + (!Lsfg.zero(this) && Lsfg.find(this) == null ? Tx.s(R.string.home_lossless_dll_missing) : "") : Tx.s(R.string.game_off);
     }
 
     /** A settings group's card of rows, under its section label */
@@ -2375,14 +2375,30 @@ public final class MainActivity extends Activity {
     void frameGen(Runnable again) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        File dll = Lsfg.find(this);
-        Lsfg.rows(this, box, Lsfg.note + (dll != null ? "" : Tx.s(R.string.game_put_dll_in_documents)), () -> {});
-        Ui.add(box, Ui.small(this, Tx.s(R.string.home_ported_from_eden_gpl_3)), 10);
-        Ui.sheet(this, Tx.s(R.string.home_frame_generation), box).setPositiveButton(Tx.s(R.string.common_done), null).setOnDismissListener(d -> again.run())
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        Runnable refresh = () -> {
+            content.removeAllViews();
+            boolean zero = Lsfg.zero(this);
+            File dll = zero ? null : Lsfg.find(this);
+            String status = zero ? "" : Lsfg.note + (dll != null ? "" : Tx.s(R.string.game_put_dll_in_documents));
+            Lsfg.rows(this, content, status, () -> {});
+            Ui.add(content, Ui.small(this, Tx.s(zero ? R.string.zero_credit : R.string.home_ported_from_eden_gpl_3)), 10);
+        };
+        android.app.AlertDialog dialog = Ui.sheet(this, Tx.s(R.string.home_frame_generation), box)
+                .setPositiveButton(Tx.s(R.string.common_done), null).setOnDismissListener(d -> again.run())
                 .setNeutralButton(Tx.s(R.string.home_pick_lossless_dll), (d, w) -> {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                     startActivityForResult(i, PICK_DLL);
-                }).show();
+                }).create();
+        Runnable update = () -> {
+            refresh.run();
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setVisibility(Lsfg.zero(this) ? View.GONE : View.VISIBLE);
+        };
+        if (BuildConfig.NX_LSFG) box.addView(Lsfg.engines(this, update));
+        box.addView(content);
+        dialog.setOnShowListener(d -> update.run());
+        dialog.show();
     }
 
     private void shareLog() { shareLog((String) null); }

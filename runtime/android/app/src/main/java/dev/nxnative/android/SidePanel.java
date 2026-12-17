@@ -731,7 +731,30 @@ final class SidePanel extends FrameLayout {
             box.addView(DrsSlider.view(act, Prefs.drs(act, game()), drsHead::setText, i -> { Prefs.drs(act, game(), i); Native.drsSet(Prefs.DRS[i][0], Prefs.DRS[i][1]); }));
         }
 
-        lsfgNow = Lsfg.rows(act, box, "", () -> { Lsfg.push(act); refresh(); });
+        if (BuildConfig.NX_LSFG) {
+            head(Tx.s(R.string.home_frame_generation));
+            LinearLayout options = new LinearLayout(act);
+            options.setOrientation(LinearLayout.VERTICAL);
+            Runnable render = () -> {
+                options.removeAllViews();
+                lsfgNow = Lsfg.rows(act, options, "", () -> { Lsfg.push(act); refresh(); });
+            };
+            RadioGroup engines = Lsfg.engines(act, () -> {
+                Lsfg.push(act);
+                render.run();
+                refresh();
+            });
+            box.addView(engines);
+            if (!Lsfg.available(act)) {
+                engines.getChildAt(0).setEnabled(false);
+                TextView missing = new TextView(act);
+                missing.setText(Tx.s(R.string.game_lsfg_import_first));
+                missing.setTextSize(12);
+                box.addView(missing);
+            }
+            box.addView(options);
+            render.run();
+        }
 
         Profile prof = Profile.of(game());
         if (prof != null) {

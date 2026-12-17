@@ -9,6 +9,11 @@
 // hle_nvn.c's frame statistics read (mtl_presented_time)
 #if defined(__ANDROID__)
 #include "vka.h"
+#ifdef NX_LSFG
+#include "lsfg/zero.h"
+#else
+#define zero_deadline(index) 0
+#endif
 #include <stdio.h>
 #include "vk_android.h"
 #include "../nvn/nvn_mtl.h"
@@ -757,7 +762,7 @@ static void window_take(void) {   // g_pmu held
 }
 
 // ---------- The present queue ----------
-typedef struct { tex_t t; double period; int crop[4], has_crop; uint64_t ticket, fence; vka_img *src; double hold; int fit_w, fit_h; } pq_item;   // src, hold: a generated frame (vka_framegen.c); fit_w, fit_h: the size it is placed by (its game frame's crop), 0 = its own
+typedef struct { tex_t t; double period; int crop[4], has_crop; uint64_t ticket, fence, planned; vka_img *src; double hold; int fit_w, fit_h; } pq_item;   // src, hold: a generated frame (vka_framegen.c); fit_w, fit_h: the size it is placed by (its game frame's crop), 0 = its own
 static pq_item g_pq[PQ];
 static uint64_t g_pq_in, g_pq_read, g_pq_done, g_pq_fill;   // tickets: reserved, taken by the present thread, shown; filled (a ticket is reserved by the game's present, filled when the replay reaches it: vka_worker.c)
 
@@ -766,7 +771,12 @@ static void timing_poll(void) {
     if (!V.display_timing || !g_swap || !vk.vkGetPastPresentationTimingGOOGLE) return;
     VkPastPresentationTimingGOOGLE pt[16]; uint32_t n = 16;
     if (vk.vkGetPastPresentationTimingGOOGLE(V.dev, g_swap, &n, pt) < 0) return;
-    for (uint32_t i = 0; i < n; i++) pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9);
+    for (uint32_t i = 0; i < n; i++) {
+        pres_note(pt[i].presentID, pt[i].actualPresentTime / 1e9);
+#ifdef NX_LSFG
+        zero_shown(pt[i].desiredPresentTime, pt[i].actualPresentTime, pt[i].presentID != 0);
+#endif
+    }
 }
 
 // VK_SUBOPTIMAL_KHR: recreate when the window has a new size, or the surface a new rotation that pre-rotation can follow (the phone turned over: ROTATE_90 ↔ ROTATE_270).
@@ -1025,7 +1035,19 @@ static int present_one(const pq_item *it) {
     int adaptive = !r && !g_fg_on && !it->src && it->period > .016 && it->period < .017 &&
         g_refresh_ns >= 16000000 && g_refresh_ns <= 17000000 &&
         V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
-        VKA_ENV("DM_ER_TIMING", 0) == 60 && !VKA_ENV("DM_FPS_LIMIT", 0) && VKA_ENV("DM_ER_PACING", 1);
+        VKA_ENV("DM_ER_TIMING", 0) == 60 && VKA_ENV("DM_ER_PACING", 1);
+    if (adaptive) {
+        // The panel changes the limiter without rewriting the launch environment.
+        // Both the launcher's 0 and an explicit 60 allow a frame per refresh.
+        int dm_fps_cap_get(void);
+        int cap = dm_fps_cap_get();
+        adaptive = cap == 0 || cap == 60;
+        static int last_cap = -1;
+        if (last_cap != cap) {
+            VLOG("ER adaptive pacing %s at active frame limit %d", adaptive ? "enabled" : "disabled", cap);
+            last_cap = cap;
+        }
+    }
     if (!adaptive) memset(&er, 0, sizeof er);
     int shifted = adaptive && er.lead;
     if (shifted) {
@@ -1050,7 +1072,19 @@ static int present_one(const pq_item *it) {
             uint64_t now = now_ns(); want = g_last_desired ? g_last_desired + period : now;
             if (want < now) want = now;
             g_last_desired = want; want -= g_refresh_ns / 2;
+#ifdef NX_LSFG
+            // Both frames in the pair need distinct deadlines after the NPU upload.
+            int vka_fg_hex_active(void);
+            if (g_fg_on && vka_fg_hex_active()) {
+                int lead = VKA_ENV("DM_LSFG_HEX_LEAD", 4);
+                if (lead > 0 && lead <= 6) want += (uint64_t)lead * g_refresh_ns / 2;
+            }
+#endif
         } else g_last_desired = 0;
+        if (it->planned) {
+            want = it->planned;
+            g_last_desired = 0;
+        }
         VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
         VkPresentTimesInfoGOOGLE ptv = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, .swapchainCount = 1, .pTimes = &pt};
         VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = V.display_timing ? &ptv : NULL, .waitSemaphoreCount = 1, .pWaitSemaphores = &g_sdone[idx], .swapchainCount = 1, .pSwapchains = &g_swap, .pImageIndices = &idx};
@@ -1086,8 +1120,9 @@ static void *present_main(void *arg) {
         double game_period = it.period;
         g_fg_on = out_period > 0;
         if (out_period > 0) it.period = out_period;
-        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }
+        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; gi.planned = zero_deadline(g); vka_fps_note(present_one(&gi), 1); }
         it.hold = ng ? hold : game_period;
+        it.planned = g_fg_on ? zero_deadline(ng) : 0;
         int shown = present_one(&it);
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);

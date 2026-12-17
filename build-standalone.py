@@ -23,6 +23,15 @@ if hashlib.sha256(driver.read_bytes()).hexdigest() != "572e415c11b636ea2a4c4968c
 assets = stage / "turnip-assets"
 (assets / "drivers").mkdir(parents=True, exist_ok=True)
 shutil.copyfile(driver, assets / "drivers" / driver.name)
+skel = out / "libthorflow_skel.so"
+packed_skel = assets / "lsfg" / skel.name
+if skel.exists():
+    if hashlib.sha256(skel.read_bytes()).hexdigest() != "9f5082b66836784283cbe0d3f289b2db37c57c5e740b84474a74aaa4678eb539":
+        raise ValueError("Expected the verified lsfg-hexagon a931d0b library with BacterIA")
+    packed_skel.parent.mkdir(exist_ok=True)
+    shutil.copyfile(skel, packed_skel)
+else:
+    packed_skel.unlink(missing_ok=True)
 libs.mkdir(exist_ok=True, parents=True)
 with zipfile.ZipFile(apk) as z:
     for lib in ("python3.14", "nxpack", "zbicdec", "cra", "dmsh_xlate", "SPIRV-Tools-shared"):
@@ -42,7 +51,7 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target", "aarch64-
                 "--manifest-path", "decoder/Cargo.toml"], check=True)
 shutil.copyfile("decoder/target/aarch64-linux-android/release/liber_dcx.so", libs / "liber_dcx.so")
 subprocess.run([app / "gradlew.bat", "-PnxGames=0400F5802371E000", "-PnxPlay=true",
-                "-PnxVersion=0.20", "-PnxVersionCode=5",
+                "-PnxVersion=0.23", "-PnxVersionCode=6",
                 f"-PnxTurnipAssets={assets}",
                 "-PnxPackEngine=native", f"-PnxPackStage={stage}", f"-PnxPython={python}",
                 "--max-workers=3", "assembleDebug"], cwd=app, check=True)

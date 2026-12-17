@@ -63,7 +63,7 @@
     <string name="common_dynamic_resolution">Dynamic resolution</string>
     <string name="er_output_resolution">Output resolution</string>
     <string name="er_timing_60">60 FPS timing</string>
-    <string name="er_timing_60_note">Raises the internal 40 FPS target to 60 on next launch. The frame rate cap below still applies. Turn this off if game speed feels wrong.</string>
+    <string name="er_timing_60_note">Raises the internal 30 and 40 FPS targets to 60 on next launch. The frame rate cap below still applies. Turn this off if game speed feels wrong.</string>
     <string name="er_scene_resolution">3D render resolution</string>
     <string name="er_dynamic">Dynamic (default)</string>
     <string name="er_default">Default</string>
@@ -299,6 +299,10 @@
     <string name="game_extra_environment">Extra environment</string>
     <string name="game_for_this_game_only_default">For this game only. Default follows Settings.</string>
     <string name="game_frame_generation_lossless_scaling_yo">Frame generation (Lossless Scaling, your own Lossless.dll)</string>
+    <string name="zero_description">GPU frame generation without Lossless.dll. Requires Vulkan 1.3 and compatible storage images.</string>
+    <string name="zero_enable">Frame generation (ZeroFG)</string>
+    <string name="zero_pacer_hint">Time generated frames to the display refresh. May add input delay. Changes apply on the next game launch.</string>
+    <string name="zero_credit">ZeroFG 1.3.0 by hy300leosquizz and contributors (Apache 2.0).</string>
     <string name="game_frame_generation_lsfg">Frame generation (LSFG)</string>
     <string name="game_frames_per_game_frame">Frames per game frame</string>
     <string name="game_full">" (full)"</string>
@@ -337,10 +341,16 @@
     <string name="game_looking_at_the_app_s">Looking at the app\'s storage…</string>
     <string name="game_made_when_first_drawn_may">Made when first drawn: may stutter</string>
     <string name="game_lsfg_quality">Quality</string>
+    <string name="game_lsfg_import_first">To use LSFG, import Lossless.dll in the launcher before starting the game.</string>
+    <string name="game_lsfg_bacteria">HUD protection (BacterIA)</string>
+    <string name="game_lsfg_bacteria_hint">Helps keep health bars, text and other fixed elements steady. Applies next launch when the NPU has enough time.</string>
+    <string name="game_lsfg_npu">Use Snapdragon NPU (experimental)</string>
+    <string name="game_lsfg_npu_hint">Applies next launch with Fixed 2× and Performance. May add input delay. Other modes use the GPU.</string>
     <string name="game_lsfg_shaders">Shaders (Quality: more detail in the generated frames, about four times the GPU time)</string>
     <string name="game_lsfg_screen_limit">The screen runs at up to %1$d Hz (Android\'s display settings): faster targets and more frames per game frame are left out</string>
     <string name="game_motion_clarity">Motion clarity</string>
-    <string name="game_motion_estimation_resolution_lower_i">Motion estimation resolution (lower is faster)</string>
+    <string name="game_motion_estimation_resolution_lower_i">Maximum flow scale</string>
+    <string name="game_lsfg_flow_hint">Higher values can reduce artifacts around moving objects. LSFG can lower this scale to save GPU time.</string>
     <string name="game_motion_sensitivity">Motion sensitivity</string>
     <string name="game_needs_prepare_again">" \u00b7 needs Prepare again"</string>
     <string name="game_none">None</string>
