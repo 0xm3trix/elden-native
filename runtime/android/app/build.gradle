@@ -297,6 +297,7 @@ android {
     sourceSets {
         main {
             if (nxTurnipAssets) assets.srcDir(file(nxTurnipAssets))
+            assets.srcDir(layout.buildDirectory.dir('generated/cheats_assets'))
             res.srcDirs += nxPlay || nxLive ? 'src/variant-play/res' : 'src/variant-test/res'
             java.srcDirs += 'src/ondevice/java'
         }
@@ -479,8 +480,15 @@ if (nxPackEngine == 'native') {
             new File(o, 'version.txt').text = md.digest().encodeHex().toString().substring(0, 16) + '\n'
         }
     }
+    def cheatsAssets = tasks.register('nxBundledCheats', Copy) {
+        into layout.buildDirectory.dir('generated/cheats_assets/cheats')
+        nxGames.each { g ->
+            def d = new File(repo, "dm/games/$g/cheats")
+            if (d.isDirectory()) from(d) { into g; include '*.txt' }
+        }
+    }
     android.sourceSets.main.jniLibs.srcDir(nxPack.map { it.dir('jni') })
     android.sourceSets.main.assets.srcDir(nxPack.map { it.dir('assets') })
     android.androidResources.noCompress.add('zip')   // the zips are deflated already; stored, they are read from the APK as they are
-    tasks.named('preBuild') { dependsOn jni, assets }
+    tasks.named('preBuild') { dependsOn jni, assets, cheatsAssets }
 }
