@@ -220,7 +220,7 @@ static void er_pair_report(uint64_t ad) {
         return;
     }
     er_expected = closing ? 0 : ad + 16;
-    er_between = closing && VKA_ENV("DM_ER_PAIRED_OQ", 0);
+    er_between = closing && VKA_ENV("DM_ER_PAIRED_OQ", !strcmp(DM_GAME_ID, "0400F5802371E000"));
     er_unmeasured = 0;
 }
 static uint64_t g_oq_head, g_oq_seg0;           // the next query's sequence number; the segment's first
@@ -248,7 +248,7 @@ static int oq_on(void) {
 }
 static void oq_rec(uint32_t q, uint32_t end) {
     if (end) vk.vkCmdEndQuery(g_cb, OQ.pool, q);
-    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, OQ.precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, (OQ.precise && VKA_ENV("DM_VK_OQ_PRECISE", 1)) ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
 }
 static void oq_close(void) { if (g_oq_open) { g_oq_open = 0; oq_rec((uint32_t)((g_oq_head - 1) % OQ_N), 1); vka_draw_run_break(); } }   // (an instanced run is not extended past the query)
 void vka_oq_pass_end(void) { oq_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it
@@ -372,7 +372,35 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
         return;
     }
     uint64_t g = guest_ns(); if (!g) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); g = (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
-    uint64_t ticks = nvn_timestamp_from_ns(g);
+    uint64_t g_rep = g;
+#if defined(DM_GAME_ID)
+    // Elden Ring Handheld Mode (DM_OPMODE=0) runs a Dynamic Resolution Scaler driven by intra-frame NVN GPU
+    // timestamps. Under adaptive GPU governors (~26-27 ms busy), Handheld DRS fights DCVS and oscillates
+    // 1536x864 <-> 1408x792 every few frames, causing flickering shadow bands and stretching shadow polygons.
+    // Lock DRS by default ONLY in Handheld mode; Console mode (DM_OPMODE=1) does not flicker and relies on
+    // smooth Console DRS.
+    if (!strcmp(DM_GAME_ID, "0400F5802371E000")) {
+        static int s_er_hh = -1;
+        if (s_er_hh < 0) {
+            const char *om = getenv("DM_OPMODE");
+            s_er_hh = (om && (!strcmp(om, "0") || !strcasecmp(om, "handheld"))) ? 1 : 0;
+        }
+        if (VKA_ENV("DM_ER_DRS_LOCK", s_er_hh)) {
+            int has_ts = 0; uint32_t cf = 0;
+            for (int i = 0; i < n; i++) if (ops[i].kind == 2 && (ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP || ops[i].type == NVN_COUNTER_TYPE_TIMESTAMP_TOP)) { has_ts = 1; cf = ops[i].mode; break; }
+            if (has_ts) {
+                static uint32_t s_f = ~0u; static uint64_t s_base, s_last;
+                if (cf != s_f || !s_base || g < s_base) { s_f = cf; s_base = g > s_last ? g : s_last; }
+                uint64_t dt = g > s_base ? g - s_base : 0;
+                dt = dt > 12000000ull ? (6000000ull + (dt - 12000000ull) / 8ull) : (dt / 2ull);
+                g_rep = s_base + dt;
+                if (g_rep < s_last) g_rep = s_last;
+                s_last = g_rep;
+            }
+        }
+    }
+#endif
+    uint64_t ticks = nvn_timestamp_from_ns(g_rep);
     uint64_t gq[SEGQ], tmax = 0; int nq = 0;   // segment timestamps: each report's GPU time, the latest of them
     for (int i = 0; i < n && g_sqp; i++) if (ops[i].kind == 2 && ops[i].v) {
         uint64_t t = sh_get(ops[i].v - 1, (uint32_t)ops[i].q0, g_sq_get);
@@ -402,7 +430,7 @@ static void post_run(void *ops_, int n) {   // the completion thread, in submiss
             continue;
         }
         if (ops[i].kind == 2 && ops[i].v) {   // a segment timestamp: the completion time less the GPU time from this report to the last
-            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(g > back ? g - back : 0), tt = ops[i].type;
+            uint64_t back = (uint64_t)((double)(tmax - gq[q++]) * g_sq_ns); uint64_t tk = nvn_timestamp_from_ns(g_rep > back ? g_rep - back : 0), tt = ops[i].type;
             uint64_t rec[2] = {DM_GAME_RENDER_COND ? 0 : tk, tk}; (void)tt;
             memcpy((void *)(uintptr_t)ops[i].addr, rec, sizeof rec); continue;
         }
@@ -1437,6 +1465,38 @@ static void dlss_eval(const p_dlss *o) {
     uint32_t sl = 0, dl = 0; if (!vka_img_lv(s, &sl) || !vka_img_lv(d, &dl)) return;
     int iw = o->iw > 0 ? o->iw : (int)s->w, ih = o->ih > 0 ? o->ih : (int)s->h, ow = o->ow > 0 ? o->ow : (int)d->w, oh = o->oh > 0 ? o->oh : (int)d->h;
     int sx = o->base[DLSS_COLOR][0], sy = o->base[DLSS_COLOR][1], dx = o->base[DLSS_OUTPUT][0], dy = o->base[DLSS_OUTPUT][1];
+    // Elden Ring Handheld Mode (DM_OPMODE=0) draws its 3D scene into a top-left DRS viewport [0..drs_w, 0..drs_h] (<= ow x oh)
+    // inside the 1920x1080 targets while passing half-dimensions (or DRS-scaled dimensions) to OP_DLSS.
+    // Cropping to o->iw x o->ih zooms 2x onto the top-left quadrant; blindly forcing ow x oh breaks Dynamic Resolution Scaling
+    // (when DRS drops below ow x oh, 1:1 blitting ow x oh shrinks the 3D scene into the top-left and exposes unwritten VRAM).
+    // Match the exact rendered viewport tracked on the colour or depth target this frame (falling back to 2*iw x 2*ih, then ow x oh).
+#if defined(DM_GAME_ID)
+    int er_dlss_full_def = !strcmp(DM_GAME_ID, "0400F5802371E000");
+#else
+    int er_dlss_full_def = 0;
+#endif
+    if (VKA_ENV("DM_ER_DLSS_FULL_RECT", er_dlss_full_def) && iw < ow && ih < oh && sx >= 0 && sy >= 0 && sx + ow <= (int)s->w && sy + oh <= (int)s->h) {
+        uint64_t vka_frame(void);
+        uint64_t cf = vka_frame();
+        vka_img *z = o->tex[DLSS_DEPTH] ? vka_tex_get(o->tex[DLSS_DEPTH], g_cb) : NULL;
+        int rw = ow, rh = oh;
+        const char *how = "full";
+        if (s->vp_frame == cf && s->vp_w > 0 && s->vp_h > 0 && s->vp_w <= (uint32_t)ow && s->vp_h <= (uint32_t)oh) {
+            rw = (int)s->vp_w; rh = (int)s->vp_h; how = "vp_col";
+        } else if (z && z->vp_frame == cf && z->vp_w > 0 && z->vp_h > 0 && z->vp_w <= (uint32_t)ow && z->vp_h <= (uint32_t)oh) {
+            rw = (int)z->vp_w; rh = (int)z->vp_h; how = "vp_depth";
+        } else if (iw * 2 <= ow && ih * 2 <= oh) {
+            rw = iw * 2; rh = ih * 2; how = "2x";
+        }
+        static int last_iw, last_ih, last_rw, last_rh, last_ow, last_oh, log_n;
+        if ((iw != last_iw || ih != last_ih || rw != last_rw || rh != last_rh || ow != last_ow || oh != last_oh) && log_n < 32) {
+            last_iw = iw; last_ih = ih; last_rw = rw; last_rh = rh; last_ow = ow; last_oh = oh; log_n++;
+            VLOG("DLSS stand-in: DM_ER_DLSS_FULL_RECT (%s) input %dx%d -> %dx%d (col_vp %ux%u, z_vp %ux%u) -> out %dx%d",
+                 how, iw, ih, rw, rh, s->vp_frame == cf ? s->vp_w : 0, s->vp_frame == cf ? s->vp_h : 0,
+                 (z && z->vp_frame == cf) ? z->vp_w : 0, (z && z->vp_frame == cf) ? z->vp_h : 0, ow, oh);
+        }
+        iw = rw; ih = rh;
+    }
     if (sx < 0 || sy < 0 || dx < 0 || dy < 0 || sx + iw > (int)s->w || sy + ih > (int)s->h || dx + ow > (int)d->w || dy + oh > (int)d->h) {
         VRED_ONCE("DLSS stand-in: rectangles past the textures (input %d,%d %dx%d of %ux%u, output %d,%d %dx%d of %ux%u): clamped", sx, sy, iw, ih, s->w, s->h, dx, dy, ow, oh, d->w, d->h);
         if (sx < 0) sx = 0;
@@ -1461,6 +1521,7 @@ static void dlss_eval(const p_dlss *o) {
                  ct->d.format, s->f.vk, in_srgb ? "sRGB: read decoded" : "linear", ot->d.format, d->f.vk, enc ? "sRGB: written encoded" : "linear", o->flags,
                  o->flags & 1 ? "HDR" : "LDR", o->flags & 0x40 ? "on" : "off", o->pre_exposure); }
     }
+    if (in_srgb == enc && mode >= 2 && VKA_ENV("DM_ER_DLSS_FULL_RECT", er_dlss_full_def)) mode = 1;   // fast hardware linear blit (1:1 or DRS stretch) of matching linear formats: avoids GSR2 compute stalls & history mismatch during DRS changes
     if (mode == 4) {   // FSR 3.1 (vka_fsr3.c): its inputs as a copy record's rectangles; FSR 1 / bilinear when it cannot run
         p_dlss_t2t f = {0};
         f.c.src = ct; f.c.dst = ot; f.c.sr = (NVNcopyRegion){sx, sy, 0, iw, ih, 1}; f.c.dr = (NVNcopyRegion){dx, dy, 0, ow, oh, 1};
@@ -1920,7 +1981,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
             }
             int counted = t == NVN_COUNTER_TYPE_SAMPLES_PASSED && oq_report(ad, (uint32_t)t);   // (Occlusion queries: its record is written by oq_done)
             if (q) g_slot_nq[g_sq_base / SEGQ] = g_sq_n;
-            if (!counted) post((pop){2, 0, q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0});
+            if (!counted) post((pop){2, (uint32_t)(g_job_frame_set ? g_job_frame : g_frame), q, (uint32_t)t, ad, q ? atomic_load(&g_slot_use[g_sq_base / SEGQ]) : 0});
             if (DM_GAME_RENDER_COND) rc_note(ad, t == NVN_COUNTER_TYPE_TIMESTAMP || t == NVN_COUNTER_TYPE_TIMESTAMP_TOP ? RCK_TS : counted ? RCK_OQ : RCK_CONST);
             if (atomic_load_explicit(&g_synclog, memory_order_relaxed) > 0) VLOG("sync report: frame %llu type %llu at draw %llu of the submission, part %d, recording at %.2f ms", (unsigned long long)g_frame,
                                                                            (unsigned long long)t, (unsigned long long)(g_stat_draws - g_sub_draws0), g_nx + 1, ms_now());
