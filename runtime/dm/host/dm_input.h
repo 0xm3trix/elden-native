@@ -53,5 +53,19 @@ uint32_t dm_player_npad(int player);  // the npad id the game reads player p + 1
 // Private skill-aim-v1: takes only paired received samples of the right axis that GetNpad has actually returned, not values the front end has not yet had consumed.
 void dm_input_sampled_right(int32_t *rx,int32_t *ry);
 
+// Lock-free camera input snapshot for Asynchronous Reprojection (Frame Warp, vka_present.c).
+// Strictly camera-only (right stick RX/RY) plus R3 lock-on, Start/Select menu/map, and host panel bypass flags.
+typedef struct {
+    float rx, ry;           // latest unbuffered right stick [-1..1] (x > 0 right, y > 0 up)
+    float game_rx, game_ry; // right stick value at the game's most recent Npad read
+    uint64_t input_ns;      // host monotonic ns of latest right-stick update
+    uint64_t game_read_ns;  // host monotonic ns of game's most recent Npad read
+    int bypass_lockon;      // 1 while R3 lock-on bypass is active
+    int bypass_menu;        // 1 while Start (menu) or Select (map) bypass is active
+    int bypass_panel;       // 1 while host/Android overlay panel or applet holds input
+} dm_warp_input;
+void dm_warp_input_snapshot(dm_warp_input *out);
+void dm_warp_set_panel_bypass(int on);
+
 // Controller state injection point: called after GetNpadState has filled in the original state and before the pseudo-key override. The Mac host touch point script (touch_mac.c, Mac only, kept out of the iOS app by the _mac convention) registers at startup; iOS does not carry that file and it stays empty
 extern void (*dm_pad_hook)(uint64_t now, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);

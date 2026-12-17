@@ -583,6 +583,12 @@ final class Prefs {
      */
     static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), false); }
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
+    /** Asynchronous Reprojection (Frame Warp, DM_VK_FRAME_WARP, live in-game): late camera-only warp before present with R3 lock-on & menu bypass. Off by default. */
+    static boolean frameWarp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_frame_warp", titleId), false); }
+    static void frameWarp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_frame_warp", titleId), on).commit(); }
+    /** Built-in self-contained 2x Vulkan Optical-Flow Frame Generation (DM_VK_FRAME_GEN, live in-game, zero DLL). Independent of Frame Warp; off by default. */
+    static boolean builtinFrameGen(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_frame_gen", titleId), false); }
+    static void builtinFrameGen(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_frame_gen", titleId), on).commit(); }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }

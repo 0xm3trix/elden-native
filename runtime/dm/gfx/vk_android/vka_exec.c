@@ -10,6 +10,11 @@
 #include "../nvn/nvn_timestamp.h"
 #include "vka_present_rot.h"
 #include "vka_depthcopy_spv.h"
+#if __has_include("vka_frame_warp_3d_spv.h") && __has_include("vka_frame_warp_fs_vert_spv.h")
+#include "vka_frame_warp_3d_spv.h"
+#include "vka_frame_warp_fs_vert_spv.h"
+#define VKA_HAS_FRAME_WARP_3D 1
+#endif
 #include "vka_t2tpath.h"
 #include "vka_qsched.h"
 #include "vka_skipwarn.h"
@@ -1417,6 +1422,182 @@ static void copy_t2t(const p_copy_t2t *c) {
     vka_barrier(g_cb);
 }
 
+// Phase 3 Pre-HUD 3D Depth-Guided Frame Warp pass inside OP_DLSS (DLSS_COLOR + DLSS_DEPTH -> DLSS_OUTPUT).
+// Draws directly into DLSS_OUTPUT via dynamic rendering BEFORE Elden Ring draws its HUD/HP bars/menus (zero HUD movement).
+// Samples the already-stored scene depth buffer for parallax attenuation, third-person player-model masking, and disocclusion rejection.
+#ifdef VKA_HAS_FRAME_WARP_3D
+typedef struct {
+    float dst_rect[4];   // (dx, dy, 1/ow, 1/oh)
+    float col_crop[4];   // (sx/sw, sy/sh, iw/sw, ih/sh)
+    float col_clamp[4];  // half-texel-inset color UV bounds
+    float dep_crop[4];   // (zsx/zw, zsy/zh, ziw/zw, zih/zh)
+    float dep_clamp[4];  // half-texel-inset depth UV bounds
+    float warp[4];       // (du, dv_tex, feather_uv, mode: 0=no depth, 1=depth, 2=depth+debug)
+    float depth_cfg[4];  // (depth_inv, z_near_lo, z_near_hi, origin_ll)
+} warp3d_pc;
+_Static_assert(sizeof(warp3d_pc) == 112, "frame_warp_3d.frag push constant block");
+enum { W3D_MAX_FMT = 4 };
+static struct {
+    int base;
+    VkDescriptorSetLayout dsl;
+    VkPipelineLayout lay;
+    VkSampler lin_smp, near_smp;
+    VkFormat fmts[W3D_MAX_FMT];
+    VkPipeline pipes[W3D_MAX_FMT];
+    int nfmt;
+} g_w3d;
+static int w3d_base(void) {
+    if (g_w3d.base) return g_w3d.base > 0;
+    g_w3d.base = -1;
+    if (!V.push_desc) return 0;
+    VkDescriptorSetLayoutBinding b[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+    };
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 2, .pBindings = b};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(warp3d_pc)};
+    VkSamplerCreateInfo ls = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0.25f};
+    VkSamplerCreateInfo ns = ls; ns.magFilter = VK_FILTER_NEAREST; ns.minFilter = VK_FILTER_NEAREST;
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &g_w3d.dsl);
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &g_w3d.dsl,
+        .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (!r) r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_w3d.lay);
+    if (!r) r = vk.vkCreateSampler(V.dev, &ls, NULL, &g_w3d.lin_smp);
+    if (!r) r = vk.vkCreateSampler(V.dev, &ns, NULL, &g_w3d.near_smp);
+    if (r) { VRED("frame_warp_3d: layout/sampler %d", r); return 0; }
+    g_w3d.base = 1;
+    return 1;
+}
+static VkPipeline w3d_pipe(VkFormat fmt) {
+    if (!w3d_base()) return VK_NULL_HANDLE;
+    for (int i = 0; i < g_w3d.nfmt; i++) if (g_w3d.fmts[i] == fmt) return g_w3d.pipes[i];
+    if (g_w3d.nfmt >= W3D_MAX_FMT) return VK_NULL_HANDLE;
+    VkShaderModule sm[2] = {0}; VkPipeline p = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo mv = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_frame_warp_fs_vert, .pCode = vka_frame_warp_fs_vert};
+    VkShaderModuleCreateInfo mf = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_frame_warp_3d_frag, .pCode = vka_frame_warp_3d_frag};
+    VkResult r = vk.vkCreateShaderModule(V.dev, &mv, NULL, &sm[0]);
+    if (!r) r = vk.vkCreateShaderModule(V.dev, &mf, NULL, &sm[1]);
+    VkPipelineShaderStageCreateInfo st[2] = {
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = sm[0], .pName = "main"},
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = sm[1], .pName = "main"},
+    };
+    VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf};
+    VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &cba};
+    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dyn};
+    VkPipelineRenderingCreateInfo rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &fmt};
+    VkGraphicsPipelineCreateInfo gi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rci, .stageCount = 2, .pStages = st,
+        .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
+        .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = g_w3d.lay};
+    if (!r) r = vk.vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &gi, NULL, &p);
+    for (int i = 0; i < 2; i++) if (sm[i]) vk.vkDestroyShaderModule(V.dev, sm[i], NULL);
+    if (r || !p) { VRED_ONCE("frame_warp_3d: pipeline format %d: %d", fmt, r); return VK_NULL_HANDLE; }
+    g_w3d.fmts[g_w3d.nfmt] = fmt; g_w3d.pipes[g_w3d.nfmt++] = p;
+    return p;
+}
+static int dlss_warp_3d(const p_dlss *o, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih,
+                        vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh) {
+    if (s->img == d->img && sl == dl) return 0;
+    if (!(s->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || !(d->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return 0;
+    if (s->samples > 1 || d->samples > 1 || s->f.kind || d->f.kind) return 0;
+    VkFormat dfmt = d->f.view ? d->f.view : d->f.vk;
+    VkPipeline p = w3d_pipe(dfmt);
+    if (!p) return 0;
+    VkImageView cv = vka_view(s, sfmt ? sfmt : (s->f.view ? s->f.view : s->f.vk), VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, sl, 1, 0, 1, NULL);
+    VkImageView dv = vka_view(d, dfmt, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, dl, 1, 0, 1, NULL);
+    if (!cv || !dv) return 0;
+
+    vka_img *z = (VKA_ENV("DM_VK_FRAME_WARP_DEPTH", 1) && o->tex[DLSS_DEPTH]) ? vka_tex_get(o->tex[DLSS_DEPTH], g_cb) : NULL;
+    uint32_t zlv = 0;
+    VkImageView zv = (z && (z->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && (z->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && z->samples == 1 && vka_img_lv(z, &zlv))
+        ? vka_view(z, z->f.view ? z->f.view : z->f.vk, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT, zlv, 1, 0, 1, NULL) : VK_NULL_HANDLE;
+    int has_depth = zv != VK_NULL_HANDLE;
+
+    uint32_t sw = s->w >> sl ? s->w >> sl : 1, sh = s->h >> sl ? s->h >> sl : 1;
+    uint32_t zw = has_depth ? (z->w >> zlv ? z->w >> zlv : 1) : sw;
+    uint32_t zh = has_depth ? (z->h >> zlv ? z->h >> zlv : 1) : sh;
+    int zsx = has_depth ? o->base[DLSS_DEPTH][0] : 0;
+    int zsy = has_depth ? o->base[DLSS_DEPTH][1] : 0;
+    if (zsx < 0 || zsx >= (int)zw) zsx = 0;
+    if (zsy < 0 || zsy >= (int)zh) zsy = 0;
+    int ziw = has_depth ? ((zsx + iw <= (int)zw) ? iw : (int)zw - zsx) : iw;
+    int zih = has_depth ? ((zsy + ih <= (int)zh) ? ih : (int)zh - zsy) : ih;
+
+    float du = 0.0f, dv_disp = 0.0f;
+    vka_warp_eval(&du, &dv_disp, NULL, NULL, ow, oh, "3d");
+    int orig_ll = vka_origin_ll();
+    float dv_tex = orig_ll ? -dv_disp : dv_disp;
+    int dbg = VKA_ENV("DM_VK_FRAME_WARP_DEBUG", 0);
+
+    warp3d_pc pc = {0};
+    pc.dst_rect[0] = (float)dx; pc.dst_rect[1] = (float)dy;
+    pc.dst_rect[2] = 1.0f / (float)(ow > 0 ? ow : 1); pc.dst_rect[3] = 1.0f / (float)(oh > 0 ? oh : 1);
+    pc.col_crop[0] = (float)sx / (float)sw; pc.col_crop[1] = (float)sy / (float)sh;
+    pc.col_crop[2] = (float)iw / (float)sw; pc.col_crop[3] = (float)ih / (float)sh;
+    pc.col_clamp[0] = ((float)sx + 0.5f) / (float)sw; pc.col_clamp[1] = ((float)sy + 0.5f) / (float)sh;
+    pc.col_clamp[2] = ((float)(sx + iw) - 0.5f) / (float)sw; pc.col_clamp[3] = ((float)(sy + ih) - 0.5f) / (float)sh;
+    pc.dep_crop[0] = (float)zsx / (float)zw; pc.dep_crop[1] = (float)zsy / (float)zh;
+    pc.dep_crop[2] = (float)ziw / (float)zw; pc.dep_crop[3] = (float)zih / (float)zh;
+    pc.dep_clamp[0] = ((float)zsx + 0.5f) / (float)zw; pc.dep_clamp[1] = ((float)zsy + 0.5f) / (float)zh;
+    pc.dep_clamp[2] = ((float)(zsx + ziw) - 0.5f) / (float)zw; pc.dep_clamp[3] = ((float)(zsy + zih) - 0.5f) / (float)zh;
+    pc.warp[0] = du; pc.warp[1] = dv_tex;
+    pc.warp[2] = (float)VKA_ENVF("DM_VK_FRAME_WARP_FEATHER", 0.014);
+    pc.warp[3] = has_depth ? (dbg >= 2 ? 2.0f : 1.0f) : 0.0f;
+    pc.depth_cfg[0] = (o->flags & 8) ? 1.0f : 0.0f;   // NGX flag bit 3 = DepthInverted (reversed-Z)
+    pc.depth_cfg[1] = (float)VKA_ENVF("DM_VK_FRAME_WARP_ZLO", 0.042);
+    pc.depth_cfg[2] = (float)VKA_ENVF("DM_VK_FRAME_WARP_ZHI", 0.110);
+    pc.depth_cfg[3] = orig_ll ? 1.0f : 0.0f;
+
+    VkRect2D dr = {{dx, dy}, {(uint32_t)ow, (uint32_t)oh}};
+    VkViewport vp = {(float)dx, (float)dy, (float)ow, (float)oh, 0.0f, 1.0f};
+    VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = dv,
+        .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = dr, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
+    VkDescriptorImageInfo ii[2] = {
+        {g_w3d.lin_smp, cv, VK_IMAGE_LAYOUT_GENERAL},
+        {g_w3d.near_smp, has_depth ? zv : cv, VK_IMAGE_LAYOUT_GENERAL},
+    };
+    VkWriteDescriptorSet wr[2] = {
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[0]},
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii[1]},
+    };
+
+    vka_barrier(g_cb);
+    vk.vkCmdBeginRendering(g_cb, &ri);
+    vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    vk.vkCmdPushDescriptorSetKHR(g_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_w3d.lay, 0, 2, wr);
+    vk.vkCmdPushConstants(g_cb, g_w3d.lay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
+    vk.vkCmdSetViewport(g_cb, 0, 1, &vp);
+    vk.vkCmdSetScissor(g_cb, 0, 1, &dr);
+    vk.vkCmdDraw(g_cb, 3, 1, 0, 0);
+    vk.vkCmdEndRendering(g_cb);
+    vka_dyn_invalidate();
+    vka_barrier(g_cb);
+    vka_warp_3d_note(g_frame);
+
+    static _Atomic int logged;
+    if (!atomic_exchange(&logged, 1)) {
+        VLOG("frame_warp_3d: active at OP_DLSS (col %dx%d/%ux%u fmt %d, depth %s %dx%d/%ux%u fmt %d inv=%d, dst %dx%d/%ux%u fmt %d, origin_ll=%d)",
+             iw, ih, sw, sh, s->f.vk, has_depth ? "on" : "off", ziw, zih, zw, zh, has_depth ? z->f.vk : 0, (o->flags & 8) != 0,
+             ow, oh, d->w, d->h, dfmt, orig_ll);
+    }
+    return 1;
+}
+#else
+static int dlss_warp_3d(const p_dlss *o, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih,
+                        vka_img *d, uint32_t dl, int dx, int dy, int ow, int oh) {
+    (void)o; (void)s; (void)sl; (void)sfmt; (void)sx; (void)sy; (void)iw; (void)ih; (void)d; (void)dl; (void)dx; (void)dy; (void)ow; (void)oh; return 0;
+}
+#endif
+
 // NVN2's DLSS (OP_DLSS, hle_nvn.c "NVN2's DLSS"): the network has no Vulkan counterpart, so the replay writes the output texture itself, so the game's post chain reads a
 // picture (Fire Emblem Fortune's Weave's 3D was black with the evaluation dropped). DM_VK_DLSS (live) picks how: 4 = FSR 3.1 (vka_fsr3.c), 3 = Snapdragon GSR2 3-pass (the default), 2 = FSR 1 with
 // the jitter taken out, both in vka_dlss.c; 1 = a bilinear blit of the input subrectangle to the output size (also what 2 and 3 fall back to); 0 leaves the output unwritten (A/B).
@@ -1460,6 +1641,10 @@ static void dlss_eval(const p_dlss *o) {
             VLOG("DLSS stand-in: colour NVN format %#x (VkFormat %d, %s), output NVN format %#x (VkFormat %d, %s), flags %#x (%s, auto exposure %s), pre-exposure %.3f",
                  ct->d.format, s->f.vk, in_srgb ? "sRGB: read decoded" : "linear", ot->d.format, d->f.vk, enc ? "sRGB: written encoded" : "linear", o->flags,
                  o->flags & 1 ? "HDR" : "LDR", o->flags & 0x40 ? "on" : "off", o->pre_exposure); }
+    }
+    if (mode == 1 && in_srgb == enc && vka_warp_wanted() && VKA_ENV("DM_VK_FRAME_WARP_3D", 0) && !vka_warp_fg_active()
+        && dlss_warp_3d(o, s, sl, sfmt, sx, sy, iw, ih, d, dl, dx, dy, ow, oh)) {
+        vka_img_written(d); g_stat_ops++; return;
     }
     if (mode == 4) {   // FSR 3.1 (vka_fsr3.c): its inputs as a copy record's rectangles; FSR 1 / bilinear when it cannot run
         p_dlss_t2t f = {0};

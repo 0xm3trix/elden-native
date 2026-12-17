@@ -12,9 +12,14 @@
 #include <stdio.h>
 #include "vk_android.h"
 #include "../nvn/nvn_mtl.h"
+#include "../../host/dm_input.h"
 #include "vka_present_rot.h"
 #include "vka_present_fsr.h"
 #include "vka_present_scale.h"
+#if __has_include("vka_frame_warp_spv.h")
+#include "vka_frame_warp_spv.h"
+#define VKA_HAS_FRAME_WARP 1
+#endif
 #if __has_include("game_profile.h")
 #include "game_profile.h"
 #endif
@@ -68,7 +73,8 @@ static uint64_t g_refresh_ns, g_last_desired, g_drawable_ns;
 static int g_recreate;
 static struct { uint64_t n; double t; } g_pres[PRING];
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
-static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, the overlay)
+static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, Frame Warp, the overlay)
+static VkImageUsageFlags g_surf_usage;   // VkSurfaceCapabilitiesKHR::supportedUsageFlags from swap_create()
 // Device scaling (DM_VK_PRESENT_SCALE=device): a picture scaled up gets a swapchain whose extent is the window's size divided by the picture's scale, so the picture fills
 // it 1:1 (a copy) and the compositor scales the whole buffer to the window: Android's swapchain sets the window's buffer size to imageExtent and its scaling mode to
 // SCALE_TO_WINDOW (libvulkan swapchain.cpp), the same as SurfaceHolder.setFixedSize, so the launcher's views, its layout and the touch mapping (PictureFit.rect, made for the
@@ -210,6 +216,18 @@ static int present_scale(void) {   // a PS_ value, or -1: unset (or not one of t
 static int fsr_wanted(void) { int ps = present_scale(); return ps < 0 ? VKA_ENV("DM_VK_FSR", 0) != 0 : ps == PS_FSR1; }
 static int nearest_wanted(void) { int ps = present_scale(); return ps < 0 ? VKA_ENV("DM_VK_PRESENT_NEAREST", 0) != 0 : ps == PS_NEAREST; }
 static int one_pass_wanted(void) { int ps = present_scale(); return ps == PS_BICUBIC || ps == PS_SGSR1 ? ps : -1; }   // scale_copy's scaler, or -1
+// Asynchronous Reprojection (Frame Warp) toggle (DM_VK_FRAME_WARP: 0 = off by default, 1 = on; live-tunable)
+static int frame_warp_wanted(void) { return VKA_ENV("DM_VK_FRAME_WARP", 0) != 0; }
+int vka_warp_wanted(void) { return frame_warp_wanted(); }
+static _Atomic int g_fg_on_a;
+static _Atomic uint64_t g_warp_3d_ns;
+int vka_warp_fg_active(void) { return atomic_load_explicit(&g_fg_on_a, memory_order_relaxed) != 0; }
+void vka_warp_3d_note(uint64_t frame) { (void)frame; atomic_store_explicit(&g_warp_3d_ns, now_ns(), memory_order_relaxed); }
+int vka_warp_3d_active(void) {
+    if (!VKA_ENV("DM_VK_FRAME_WARP_3D", 0) || vka_warp_fg_active()) return 0;
+    uint64_t t = atomic_load_explicit(&g_warp_3d_ns, memory_order_relaxed), now = now_ns();
+    return t && now >= t && (now - t) < 120000000ull;
+}
 
 // The letterboxed picture [dx, dx + dw) x [dy, dy + dh) of the display (what the user sees, g_ext turned back by g_pre) from the texture's crop, drawn into swapchain image idx
 // turned by g_pre: the preTransform is the turn applied to the content before presentation, so ROTATE_90 draws the picture a quarter turn clockwise, and the display's
@@ -489,6 +507,248 @@ static int scale_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im,
     return 1;
 }
 
+// ---------- Asynchronous Reprojection (Frame Warp, Phase 2: 2D camera-only warp) ----------
+// Single-pass fullscreen fragment shader (present/frame_warp.frag, compiled to SPIR-V via glslc in CMake) writing directly into swapchain
+// image idx (VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) to preserve Adreno 830 UBWC. Runs inside present_one() — strictly after Frame Gen
+// (vka_fg_frame in present_main) and before ovl_draw() and vkQueuePresentKHR. Disabled by default (DM_VK_FRAME_WARP=0).
+static pthread_mutex_t g_warp_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    float cur_du, cur_dv, ema_dt;
+    int last_bypass, bypass_logs;
+    uint64_t stat_n, stat_bypass;
+    double stat_px_sum, stat_dt_sum;
+} g_warp_st;
+
+void vka_warp_eval(float *out_du, float *out_dv, int *out_bypass, double *out_age_s, int dw, int dh, const char *tag) {
+    dm_warp_input wi = {0};
+    dm_warp_input_snapshot(&wi);
+    uint64_t now = now_ns();
+    double age_s = (wi.game_read_ns && now > wi.game_read_ns) ? (double)(now - wi.game_read_ns) / 1e9 : 0.0;
+    int stale = !wi.game_read_ns || age_s > 0.150;
+    int bypass = wi.bypass_lockon || wi.bypass_menu || wi.bypass_panel || stale;
+    int dbg = VKA_ENV("DM_VK_FRAME_WARP_DEBUG", 0);
+
+    pthread_mutex_lock(&g_warp_mu);
+    if (bypass != g_warp_st.last_bypass && (dbg || g_warp_st.bypass_logs < 24)) {
+        g_warp_st.bypass_logs++;
+        VLOG("frame_warp (%s): bypass=%d (lockon=%d menu=%d panel=%d stale=%d)", tag ? tag : "2d",
+             bypass, wi.bypass_lockon, wi.bypass_menu, wi.bypass_panel, stale);
+    }
+    g_warp_st.last_bypass = bypass;
+
+    // Smooth input-to-present latency (EMA) so per-frame thread timing jitter never wobbles the warp amplitude.
+    // Cap effective age at 16 ms across BOTH 30 FPS (1080p) and 40 FPS (720p), with no extra fg=1 boost,
+    // so 1080p / stacked FG+Warp keeps the exact same subtle, stretch-free amplitude as 720p Warp-Only!
+    int fg_on = vka_warp_fg_active();
+    double age_clamped = age_s < 0.006 ? 0.006 : age_s > 0.016 ? 0.016 : age_s;
+    if (g_warp_st.ema_dt <= 0.0f) g_warp_st.ema_dt = (float)age_clamped;
+    else if (!stale) g_warp_st.ema_dt += ((float)age_clamped - g_warp_st.ema_dt) * 0.10f;
+
+    float tgt_du = 0.0f, tgt_dv = 0.0f;
+    if (!bypass) {
+        float dz = (float)VKA_ENVF("DM_VK_FRAME_WARP_DZ", 0.14);
+        if (dz < 0.0f) dz = 0.0f; else if (dz > 0.5f) dz = 0.5f;
+        float mag = hypotf(wi.rx, wi.ry);
+        if (mag > dz) {
+            float m = (mag - dz) / (1.0f - dz);
+            if (m > 1.0f) m = 1.0f;
+            float dir_x = wi.rx / mag, dir_y = wi.ry / mag;
+            float resp = powf(m, 1.50f);
+            // Angular-velocity auto-damping via smoothstep(0.55, 1.00, m) to keep fast pans calm and subtle
+            float t = (m - 0.55f) / 0.45f;
+            if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+            float ss = t * t * (3.0f - 2.0f * t);
+            float damp = 1.0f - 0.45f * ss;
+            float gain = (float)VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0);
+            if (gain < 0.0f) gain = 0.0f; else if (gain > 3.0f) gain = 3.0f;
+            float max_uv = (float)VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.0085);
+            if (max_uv < 0.002f) max_uv = 0.002f; else if (max_uv > 0.06f) max_uv = 0.06f;
+            // Tight latency-shave scaling (~5-14 px at 1080p) with gentler vertical pitch for 3rd-person camera stability
+            float raw_du =  dir_x * resp * damp * 0.55f * gain * g_warp_st.ema_dt;
+            float raw_dv = -dir_y * resp * damp * 0.25f * gain * g_warp_st.ema_dt;
+            tgt_du = max_uv * tanhf(raw_du / max_uv);
+            tgt_dv = max_uv * tanhf(raw_dv / max_uv);
+        }
+    }
+    if (bypass) {
+        g_warp_st.cur_du = 0.0f;
+        g_warp_st.cur_dv = 0.0f;
+    } else {
+        float alpha = (tgt_du == 0.0f && tgt_dv == 0.0f) ? 0.45f : 0.55f;
+        g_warp_st.cur_du += (tgt_du - g_warp_st.cur_du) * alpha;
+        g_warp_st.cur_dv += (tgt_dv - g_warp_st.cur_dv) * alpha;
+        if (fabsf(g_warp_st.cur_du) < 1e-5f) g_warp_st.cur_du = 0.0f;
+        if (fabsf(g_warp_st.cur_dv) < 1e-5f) g_warp_st.cur_dv = 0.0f;
+    }
+    float du = g_warp_st.cur_du, dv = g_warp_st.cur_dv;
+
+    g_warp_st.stat_n++;
+    if (bypass) g_warp_st.stat_bypass++;
+    g_warp_st.stat_px_sum += hypot((double)du * dw, (double)dv * dh);
+    g_warp_st.stat_dt_sum += age_s * 1000.0;
+    if (g_warp_st.stat_n >= 300) {
+        VLOG("frame_warp (%s, fg=%d): %llu frames (bypassed %llu), avg |shift| %.2f px, avg input age %.1f ms",
+             tag ? tag : "2d", fg_on, (unsigned long long)g_warp_st.stat_n, (unsigned long long)g_warp_st.stat_bypass,
+             g_warp_st.stat_px_sum / (double)g_warp_st.stat_n, g_warp_st.stat_dt_sum / (double)g_warp_st.stat_n);
+        g_warp_st.stat_n = g_warp_st.stat_bypass = 0; g_warp_st.stat_px_sum = g_warp_st.stat_dt_sum = 0.0;
+    }
+    pthread_mutex_unlock(&g_warp_mu);
+
+    if (out_du) *out_du = du;
+    if (out_dv) *out_dv = dv;
+    if (out_bypass) *out_bypass = bypass;
+    if (out_age_s) *out_age_s = age_s;
+}
+
+#ifdef VKA_HAS_FRAME_WARP
+typedef struct {
+    int32_t m[6];      // pre-rotation matrix rows + translation (matches present_uv.h / RCAS)
+    float inv_dst[2];  // (1.0 / dw, 1.0 / dh)
+    float crop[4];     // (cx/tw, cy/th, cw/tw, ch/th); handles vka_origin_ll()
+    float clamp_uv[4]; // half-texel-inset texture UV bounds
+    float warp[4];     // (du, dv, feather_uv, sharp_strength)
+    float tex_inv[4];  // (1.0/tw, 1.0/th, debug_mode, 0.0)
+} warp_pc;
+_Static_assert(sizeof(warp_pc) == 96, "frame_warp.frag push constant block");
+static struct {
+    int state, base;
+    VkFormat fmt;
+    VkPipeline pipe;
+    VkPipelineLayout lay;
+    VkDescriptorSetLayout dsl;
+    VkDescriptorPool pool;
+    VkDescriptorSet set[NFRAME];
+    VkSampler samp;
+} g_warp;
+static int warp_base(void) {
+    if (g_warp.base) return g_warp.base > 0;
+    g_warp.base = -1;
+    if (!rk_load()) return 0;
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(warp_pc)};
+    VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, NFRAME};
+    VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = NFRAME, .poolSizeCount = 1, .pPoolSizes = &ps};
+    VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
+                              .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0.25f};
+    VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &g_warp.dsl);
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &g_warp.dsl,
+                                     .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+    if (!r) r = rk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_warp.lay);
+    if (!r) r = vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &g_warp.pool);
+    VkDescriptorSetLayout dsls[NFRAME]; for (int i = 0; i < NFRAME; i++) dsls[i] = g_warp.dsl;
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = g_warp.pool, .descriptorSetCount = NFRAME, .pSetLayouts = dsls};
+    if (!r) r = vk.vkAllocateDescriptorSets(V.dev, &ai, g_warp.set);
+    if (!r) r = vk.vkCreateSampler(V.dev, &si, NULL, &g_warp.samp);
+    if (r) { VRED("frame_warp: descriptor set, layout or sampler: %d", r); return 0; }
+    g_warp.base = 1;
+    return 1;
+}
+static int warp_ready(VkFormat fmt) {
+    if (g_warp.state > 0 && g_warp.fmt == fmt) return 1;
+    if (g_warp.state < 0) return 0;
+    if (!warp_base()) { g_warp.state = -1; return 0; }
+    if (g_warp.pipe) { vka_queue_idle(); rk.vkDestroyPipeline(V.dev, g_warp.pipe, NULL); g_warp.pipe = VK_NULL_HANDLE; }
+    VkShaderModule sm[2] = {0}; VkPipeline p = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo mv = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_fsr_vert, .pCode = vka_fsr_vert};
+    VkShaderModuleCreateInfo mf = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_frame_warp_frag, .pCode = vka_frame_warp_frag};
+    VkResult r = rk.vkCreateShaderModule(V.dev, &mv, NULL, &sm[0]);
+    if (!r) r = rk.vkCreateShaderModule(V.dev, &mf, NULL, &sm[1]);
+    VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = sm[0], .pName = "main"},
+                                             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = sm[1], .pName = "main"}};
+    VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState cba = {.colorWriteMask = 0xf};
+    VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &cba};
+    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dyn};
+    VkPipelineRenderingCreateInfo rci = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &fmt};
+    VkGraphicsPipelineCreateInfo gi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &rci, .stageCount = 2, .pStages = st, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
+        .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = g_warp.lay};
+    if (!r) r = rk.vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &gi, NULL, &p);
+    for (int i = 0; i < 2; i++) if (sm[i]) rk.vkDestroyShaderModule(V.dev, sm[i], NULL);
+    if (r) { VRED("frame_warp: pipeline for format %d: %d", fmt, r); g_warp.state = -1; return 0; }
+    g_warp.pipe = p; g_warp.fmt = fmt; g_warp.state = 1;
+    VLOG("frame_warp: on (UBWC fullscreen fragment pass, format %d, gain %.2f, max_uv %.4f)", fmt,
+         VKA_ENVF("DM_VK_FRAME_WARP_GAIN", 1.0), VKA_ENVF("DM_VK_FRAME_WARP_MAX_UV", 0.0085));
+    return 1;
+}
+static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, int cx, int cy, int cw, int ch, int dx, int dy, int dw, int dh, int sharp_pct) {
+    if (!warp_ready(g_swap_fmt)) return 0;
+    VkImageView src = vka_view(im, g_pfmt ? g_pfmt : raw_unorm_twin(im->f.vk), VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, vka_swap_rb() ? &g_swz_rb : NULL);
+    if (!src) { VRED_ONCE("frame_warp: window texture serial %llu has no view to sample: fallback", (unsigned long long)im->serial); return 0; }
+
+    float du = 0.0f, dv = 0.0f;
+    int bypass = 0;
+    vka_warp_eval(&du, &dv, &bypass, NULL, dw, dh, "2d");
+    int dbg = VKA_ENV("DM_VK_FRAME_WARP_DEBUG", 0);
+
+    vka_barrier(cb);   // replay writes to the window texture (earlier submissions, in queue order)
+    VkDescriptorImageInfo ii = {g_warp.samp, src, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_warp.set[k], .descriptorCount = 1,
+                               .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vk.vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
+
+    int W = (int)g_ext.width, H = (int)g_ext.height;
+    warp_pc pc; memset(&pc, 0, sizeof pc);
+    VkViewport v;
+    switch (g_pre) {
+    case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:  v = (VkViewport){(float)(W - dy - dh), (float)dx, (float)dh, (float)dw, 0, 1}; memcpy(pc.m, (int[6]){0, -1, 1, 0, -dx, W - 1 - dy}, sizeof pc.m); break;
+    case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: v = (VkViewport){(float)dy, (float)(H - dx - dw), (float)dh, (float)dw, 0, 1}; memcpy(pc.m, (int[6]){0, 1, -1, 0, H - 1 - dx, -dy}, sizeof pc.m); break;
+    case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: v = (VkViewport){(float)(W - dx - dw), (float)(H - dy - dh), (float)dw, (float)dh, 0, 1}; memcpy(pc.m, (int[6]){-1, 0, 0, -1, W - 1 - dx, H - 1 - dy}, sizeof pc.m); break;
+    default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; memcpy(pc.m, (int[6]){1, 0, 0, 1, -dx, -dy}, sizeof pc.m); break;
+    }
+    float tw = (float)im->w, th = (float)im->h;
+    pc.inv_dst[0] = 1.0f / (float)(dw > 0 ? dw : 1);
+    pc.inv_dst[1] = 1.0f / (float)(dh > 0 ? dh : 1);
+    pc.crop[0] = (float)cx / tw;
+    pc.crop[1] = vka_origin_ll() ? (float)(cy + ch) / th : (float)cy / th;
+    pc.crop[2] = (float)cw / tw;
+    pc.crop[3] = vka_origin_ll() ? -(float)ch / th : (float)ch / th;
+    pc.clamp_uv[0] = ((float)cx + 0.5f) / tw;
+    pc.clamp_uv[1] = ((float)cy + 0.5f) / th;
+    pc.clamp_uv[2] = ((float)(cx + cw) - 0.5f) / tw;
+    pc.clamp_uv[3] = ((float)(cy + ch) - 0.5f) / th;
+    pc.warp[0] = du;
+    pc.warp[1] = dv;
+    pc.warp[2] = (float)VKA_ENVF("DM_VK_FRAME_WARP_FEATHER", 0.014);
+    pc.warp[3] = sharp_pct > 0 ? (float)sharp_pct / 100.0f : 0.0f;
+    // Use display-pixel pitch when downscaling (e.g. 1080p -> 540p) and source-texel pitch when upscaling,
+    // matching standalone AMD RCAS (rcas_copy) 1:1 across every resolution!
+    float step_u = (float)cw / (tw * (float)(dw > 0 ? dw : 1));
+    float step_v = (float)ch / (th * (float)(dh > 0 ? dh : 1));
+    pc.tex_inv[0] = step_u > (1.0f / tw) ? step_u : (1.0f / tw);
+    pc.tex_inv[1] = step_v > (1.0f / th) ? step_v : (1.0f / th);
+    float dbg_st = bypass ? 3.0f : (fabsf(du) > 1e-4f || fabsf(dv) > 1e-4f ? 2.0f : 1.0f);
+    pc.tex_inv[2] = dbg >= 2 ? (dbg_st + 4.0f) : (dbg ? dbg_st : 0.0f);
+    pc.tex_inv[3] = VKA_ENV("DM_VK_FRAME_WARP_HUD_MASK", 1) ? 1.0f : 0.0f;
+
+    VkRect2D sc = {{0, 0}, g_ext};
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.color = {{0, 0, 0, 1}}}};
+    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = sc, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
+    vk.vkCmdBeginRendering(cb, &ri);
+    rk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_warp.pipe);
+    rk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_warp.lay, 0, 1, &g_warp.set[k], 0, NULL);
+    rk.vkCmdPushConstants(cb, g_warp.lay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
+    rk.vkCmdSetViewport(cb, 0, 1, &v);
+    rk.vkCmdSetScissor(cb, 0, 1, &sc);
+    rk.vkCmdDraw(cb, 3, 1, 0, 0);
+    vk.vkCmdEndRendering(cb);
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    return 1;
+}
+#else
+static int warp_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, int cx, int cy, int cw, int ch, int dx, int dy, int dw, int dh, int sharp_pct) {
+    (void)cb; (void)k; (void)idx; (void)im; (void)cx; (void)cy; (void)cw; (void)ch; (void)dx; (void)dy; (void)dw; (void)dh; (void)sharp_pct; return 0;
+}
+#endif
+
 // ---------- The launcher's overlay, drawn into the swapchain image ----------
 // The launcher draws the overlay's text blocks (build tag, frame rate and the other items: Overlay.java) into bitmaps and hands them over (nxhost_overlay_set); each present
 // draws them over the picture, in their corners, with the rotated copy's shaders and a premultiplied blend (ovl_draw). As Android views over the SurfaceView they made the
@@ -679,7 +939,9 @@ static int swap_create(void) {
     VkExtent2D ext = caps.currentExtent;
     if (ext.width == UINT32_MAX) ext = (VkExtent2D){(uint32_t)ANativeWindow_getWidth(g_win), (uint32_t)ANativeWindow_getHeight(g_win)};
     VkSurfaceTransformFlagBitsKHR pre = caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    g_surf_usage = caps.supportedUsageFlags;
     // Pre-rotation: the surface's own rotation, when the swapchain can take it and the rotated copy is ready
     if (rot_rotates(caps.currentTransform) && (caps.supportedTransforms & caps.currentTransform) && (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         && rot_wanted() && rot_ready(pick.format)) pre = caps.currentTransform;
@@ -720,7 +982,7 @@ static int swap_create(void) {
     if (rot_rotates(pre) || vka_swap_rb()) rot_ready(pick.format);
     for (uint32_t i = 0; i < g_nimg; i++) {
         vk.vkCreateSemaphore(V.dev, &sci, NULL, &g_sdone[i]);
-        {   // the rotated copy, the FSR passes and the overlay (ovl_draw) draw into the swapchain image
+        if (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) {   // the rotated copy, FSR, Frame Warp and the overlay (ovl_draw) draw into the swapchain image
             VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_simg[i], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = pick.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
             if ((r = vk.vkCreateImageView(V.dev, &vi, NULL, &g_sview[i]))) { VRED("swapchain image view %u: %d", i, r); g_sview[i] = VK_NULL_HANDLE; }
         }
@@ -802,8 +1064,11 @@ static void frame_rate(double period) {
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    int r = set_rate ? set_rate(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
-    VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
+    // For rates > 60 fps (e.g. 80 fps from 40x2 Frame Gen, 120 fps from 60x2), request 120 Hz from SurfaceFlinger.
+    float win_fps = fps > 60 ? 120.0f : (float)fps;
+    int r = set_rate ? set_rate(g_win, win_fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
+    if (win_fps != (float)fps) VLOG("window frame rate %d fps (panel hint %.0f Hz)%s", fps, win_fps, r ? " (not taken)" : "");
+    else VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
@@ -954,7 +1219,14 @@ static int present_one(const pq_item *it) {
         else VRED_ONCE("FSR: swapchain image %u has no attachment view: blitted", idx);
         fsr = 0;
     }
-    if (fsr && one >= 0 && scale_copy(cb, k, idx, im, one, cx, cy, cw, ch, dx, dy, dw, dh)) {
+    int sharp_pct = VKA_ENV("DM_VK_PRESENT_SHARP", 0);
+    if (sharp_pct < 0) sharp_pct = 0; else if (sharp_pct > 100) sharp_pct = 100;
+    if (frame_warp_wanted() && !vka_warp_3d_active() && im && im->inited && im->aspect == VK_IMAGE_ASPECT_COLOR_BIT && im->f.kind == 0 && im->samples == 1
+        && (im->usage & VK_IMAGE_USAGE_SAMPLED_BIT) && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+        && (g_surf_usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) && g_sview[idx]
+        && warp_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh, sharp_pct)) {
+        blit = -1;
+    } else if (fsr && one >= 0 && scale_copy(cb, k, idx, im, one, cx, cy, cw, ch, dx, dy, dw, dh)) {
         blit = -1;
     } else if (fsr && one < 0 && fsr_ready(g_swap_fmt) && fsr_mid(k, (uint32_t)dw, (uint32_t)dh) && fsr_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh)) {
         blit = -1;
@@ -1049,6 +1321,9 @@ static int present_one(const pq_item *it) {
         if (g_refresh_ns && (period > g_refresh_ns * 3 / 2 || g_fg_on)) {   // hold each image for its present period: the panel refreshes faster than the game presents
             uint64_t now = now_ns(); want = g_last_desired ? g_last_desired + period : now;
             if (want < now) want = now;
+            // Low-latency queue cap for Frame Gen: never let display-timing drift more than 1 hold ahead of `now`,
+            // keeping SurfaceFlinger's FIFO queue shallow (~1 frame) instead of stacking 3-4 frames (+50 ms) of lag.
+            if (g_fg_on && want > now + period) want = now + period;
             g_last_desired = want; want -= g_refresh_ns / 2;
         } else g_last_desired = 0;
         VkPresentTimeGOOGLE pt = {(uint32_t)it->ticket, want};
@@ -1082,12 +1357,47 @@ static void *present_main(void *arg) {
         pq_item it = g_pq[g_pq_read % PQ]; g_pq_read++;
         pthread_mutex_unlock(&g_pmu);
         vka_img *gen[VKA_FG_MAX]; double hold = 0, out_period = 0;   // frame generation: the images shown before this frame, each for hold seconds
-        int ng = g_surf ? vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period) : 0;
+        int ng = 0;
+        if (g_surf) {
+            if (VKA_ENV("DM_VK_FRAME_GEN", 0)) {
+                ng = vka_of_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period);
+            } else {
+                vka_of_frame(0, NULL, 0, 0, 0, gen, &hold, &out_period);
+                ng = vka_fg_frame(it.t.serial, it.has_crop ? it.crop : NULL, it.period, it.fence, (int)it.t.d.format, gen, &hold, &out_period);
+            }
+        }
         double game_period = it.period;
         g_fg_on = out_period > 0;
+        atomic_store_explicit(&g_fg_on_a, g_fg_on, memory_order_relaxed);
         if (out_period > 0) it.period = out_period;
         for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.fit_w = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[2] : (int)it.t.d.width; gi.fit_h = it.has_crop && it.crop[2] > 0 && it.crop[3] > 0 ? it.crop[3] : (int)it.t.d.height; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }
         it.hold = ng ? hold : game_period;
+        // Just-In-Time (JIT) Present Pacer for Frame Gen: wait OUTSIDE V.qmu until ~3.5 ms before the real frame's
+        // target VSync so (1) vkQueuePresentKHR stops blocking 13-16 ms inside V.qmu, (2) SurfaceFlinger's FIFO queue
+        // stays shallow (-15 ms display lag), and (3) Late Frame Warp samples the Odin 3 right stick right before scanout.
+        if (ng > 0 && hold > 0.004 && V.display_timing && g_last_desired && VKA_ENV("DM_VK_FG_JIT_PACE", 1)) {
+            uint64_t h_ns = (uint64_t)(hold * 1e9);
+            if (g_refresh_ns && h_ns < g_refresh_ns) h_ns = g_refresh_ns;
+            uint64_t target_ns = g_last_desired + h_ns;
+            uint64_t lead_ns = 2200000ull; // 2.2 ms headroom for warp pass + submit + SurfaceFlinger latch
+            uint64_t wake_ns = target_ns > lead_ns ? (target_ns - lead_ns) : 0;
+            uint64_t cap_ns = now_ns() + (h_ns < 20000000ull ? h_ns : 20000000ull);
+            if (wake_ns > cap_ns) wake_ns = cap_ns;
+            for (;;) {
+                uint64_t cur = now_ns();
+                if (cur >= wake_ns) break;
+                pthread_mutex_lock(&g_pmu);
+                // Only abort JIT wait if 2+ frames are backed up (at 1080p GPU-bound 30 fps, frame N+1 is normally
+                // already queued on CPU while the GPU is finishing frame N — aborting on >=1 caused 13.5 ms V.qmu stalls!)
+                int abort_wait = ((g_pq_fill - g_pq_read) >= 2) || (g_win_ack != g_win_gen);
+                pthread_mutex_unlock(&g_pmu);
+                if (abort_wait) break;
+                uint64_t rem = wake_ns - cur;
+                uint64_t slp = rem > 2000000ull ? 2000000ull : rem;
+                struct timespec ts = {0, (long)slp};
+                nanosleep(&ts, NULL);
+            }
+        }
         int shown = present_one(&it);
         if (shown) dm_guest_frame_tick();
         if (!shown || !V.display_timing) pres_note(it.ticket, shown ? now_ns() / 1e9 : -1);
