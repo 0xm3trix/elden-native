@@ -1191,6 +1191,8 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
         if (out->sh[st]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("program serial %llu has two %s shaders (%016llx, %016llx): the second is used", (unsigned long long)p->serial, stage_name(en->stage), (unsigned long long)out->sh[st]->key, (unsigned long long)key); }
         out->sh[st] = L == LY ? layer_make(LY, key) : vka_shader_make(L, key);
         if (!out->sh[st]) out->bad |= 1u << st;
+        if (st == 3) out->tess[0] = vka_tess_decl(nvn_prog_ctl(p, i));
+        if (st == 4) out->tess[1] = vka_tess_decl(nvn_prog_ctl(p, i));
     }
     // Once for the program, when it lacks a shader or takes one from the layer: the stages the layer lacks and its pairs (a vertex shader of the layer is padded for the
     // pixel shaders it is paired with, so a new pairing of shaders asked for before is recorded too)
