@@ -277,7 +277,7 @@ android {
         // the older VK chains whose libraries are kept as this chain's without a sampled check (dm/gfx/vk_android/vka_known_transitions.tsv: rows "<old>\t<new>\t<note>" whose new is this chain)
         buildConfigField 'String', 'NX_KNOWN_FROM', "\"${knownFrom()}\""
         buildConfigField 'String', 'NX_PACK_ENGINE', "\"$nxPackEngine\""
-        buildConfigField 'boolean', 'NX_TURNIP_V39', "${nxTurnipAssets != null}"
+        buildConfigField 'boolean', 'NX_TURNIP_BUNDLED', "${nxTurnipAssets != null}"
         // The DM_ switches some part of this build reads (docs/env_switches.tsv, which dm/tools/env_switches.py keeps current), space-separated: a user line naming
         // another DM_ variable gets a [RED] line in the game's log (Readiness.unknownSwitches; GitHub #40 had DM_VK_PS0_ASYNC, a zero for the O)
         buildConfigField 'String', 'NX_ENV_SWITCHES', "\"${new File(repo, 'docs/env_switches.tsv').readLines().drop(1).collect { it.split('\t')[0].trim() }.findAll { it ==~ /DM_[A-Z0-9_]+/ }.join(' ')}\""

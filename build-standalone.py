@@ -17,12 +17,16 @@ os.chdir(root)
 if hashlib.sha256(apk.read_bytes()).hexdigest() != "462157f548bbbd12fb632720333985899afcfc89e667e44beace58e508116ebc":
     raise ValueError("Expected the same Banana Native v0.3.54 Android release used for this build")
 libs = stage / "lib"
-driver = out / "Turnip_Gen8_V39.zip"
-if hashlib.sha256(driver.read_bytes()).hexdigest() != "572e415c11b636ea2a4c4968c60a9b24e459302549c8ea38e814dbd07e40654d":
-    raise ValueError("Expected the verified Turnip Gen8 V39 archive")
+drivers = {
+    "Turnip_Gen8_V39.zip": "572e415c11b636ea2a4c4968c60a9b24e459302549c8ea38e814dbd07e40654d",
+    "Turnip-v27.0.0-20261217-r2.zip": "e7a8c20e62a3e29b6291cbc0841fc6bf3bc65f63c6e8ed4fa87c1c238955c869",
+}
 assets = stage / "turnip-assets"
 (assets / "drivers").mkdir(parents=True, exist_ok=True)
-shutil.copyfile(driver, assets / "drivers" / driver.name)
+for name, digest in drivers.items():
+    if hashlib.sha256((out / name).read_bytes()).hexdigest() != digest:
+        raise ValueError(f"Unexpected driver archive: {name}")
+    shutil.copyfile(out / name, assets / "drivers" / name)
 skel = out / "libthorflow_skel.so"
 packed_skel = assets / "lsfg" / skel.name
 if skel.exists():
@@ -51,14 +55,15 @@ subprocess.run(["cargo", "build", "--locked", "--release", "--target", "aarch64-
                 "--manifest-path", "decoder/Cargo.toml"], check=True)
 shutil.copyfile("decoder/target/aarch64-linux-android/release/liber_dcx.so", libs / "liber_dcx.so")
 subprocess.run([app / "gradlew.bat", "-PnxGames=0400F5802371E000", "-PnxPlay=true",
-                "-PnxVersion=0.23", "-PnxVersionCode=6",
+                "-PnxVersion=0.24", "-PnxVersionCode=7",
                 f"-PnxTurnipAssets={assets}",
                 "-PnxPackEngine=native", f"-PnxPackStage={stage}", f"-PnxPython={python}",
                 "--max-workers=3", "assembleDebug"], cwd=app, check=True)
 artifact = app / "build/outputs/apk/debug/nxnative-debug.apk"
 with zipfile.ZipFile(artifact) as z:
-    if z.read("assets/drivers/" + driver.name) != driver.read_bytes():
-        raise ValueError("Bundled Turnip archive differs from the original")
+    for name, digest in drivers.items():
+        if hashlib.sha256(z.read("assets/drivers/" + name)).hexdigest() != digest:
+            raise ValueError(f"Bundled driver archive differs from the original: {name}")
     for name in ("assets/pack/python.zip", "assets/pack/tools.zip", "lib/arm64-v8a/liber_dcx.so",
                  "lib/arm64-v8a/libnxpack.so", "lib/arm64-v8a/libdmsh_xlate.so"):
         z.getinfo(name)

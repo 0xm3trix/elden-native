@@ -87,6 +87,12 @@ public final class DriverZipJvmTest {
     }
 
     public static void main(String[] args) throws Exception {
+        for (String gpu : new String[]{"Adreno 630", "Adreno 650", "Adreno 730", "Adreno (TM) 740", "Adreno 750"})
+            check(BundledTurnip.forGpu(gpu) == BundledTurnip.STANDARD, gpu);
+        for (String gpu : new String[]{"Adreno 830", "Adreno (TM) 840"})
+            check(BundledTurnip.forGpu(gpu) == BundledTurnip.V39, gpu);
+        for (String gpu : new String[]{null, "", "Adreno 540", "Adreno 710", "Adreno 720", "Adreno 722", "Mali-G710", "Adreno 7400"})
+            check(BundledTurnip.forGpu(gpu) == null, "System on " + gpu);
         File t = new File(args[0]), root = new File(t, "gpu_drivers");
         // a good zip, with a folder in it (dropped) and a dot file (skipped)
         File d = install(root, zip(new String[][] {{"Turnip/meta.json", metaJson("Turnip v32", "libvulkan_freedreno.so", "v32")},

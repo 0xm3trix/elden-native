@@ -35,7 +35,7 @@ final class GpuDriver {
 
     /** The driver the picker and the download list mark " (recommended)": the Qualcomm build 891.14 of StevenMXZ/Adreno-Tools-Drivers (release tag v891.14; the best results seen on
      *  Qualcomm GPUs, wiki GPU-Drivers). An installed driver matches by "891.14" in its meta.json name or its folder name (a zip without a name takes the asset's, "v891.14").
-     *  This download recommendation is separate from the bundled Adreno 8xx default */
+     *  This download recommendation is separate from the bundled Adreno defaults */
     static final String RECOMMENDED_VERSION = "891.14", RECOMMENDED_REPO = "StevenMXZ/Adreno-Tools-Drivers", RECOMMENDED_TAG = "v891.14";
     static boolean recommended(Info i) { return i.name.contains(RECOMMENDED_VERSION) || i.dir.getName().contains(RECOMMENDED_VERSION); }
 
@@ -56,34 +56,24 @@ final class GpuDriver {
 
     static File root(Context c) { return new File(c.getFilesDir(), "gpu_drivers"); }
 
-    private static final String BUNDLED = "Turnip Gen8 V39";
-    private static final String SEEDED = "bundled_turnip_gen8_v39_installed";
-
-    private static Info installBundled(Context c) throws IOException {
-        try (InputStream in = c.getAssets().open("drivers/Turnip_Gen8_V39.zip")) {
-            return install(c, in, BUNDLED);
+    private static Info installBundled(Context c, BundledTurnip driver) throws IOException {
+        try (InputStream in = c.getAssets().open("drivers/" + driver.archive)) {
+            return install(c, in, driver.name);
         }
     }
 
-    // Install once for offline use. Never restore a driver the user removed.
-    static void seedBundled(Context c) {
-        if (!BuildConfig.NX_TURNIP_V39 || Prefs.of(c).getBoolean(SEEDED, false)) return;
-        Context app = c.getApplicationContext();
-        new Thread(() -> {
-            synchronized (GpuDriver.class) {
-                if (Prefs.of(app).getBoolean(SEEDED, false)) return;
-                try {
-                    if (!new File(root(app), DriverZip.safe(BUNDLED)).exists()) installBundled(app);
-                    Prefs.of(app).edit().putBoolean(SEEDED, true).apply();
-                    if (c instanceof MainActivity) UI.post(((MainActivity) c)::refreshPerformance);
-                } catch (IOException e) {
-                    android.util.Log.w("nxnative", "Could not install bundled Turnip", e);
-                }
-            }
-        }, "BundledDriver").start();
+    // Called on the GLES probe thread. Seed only the matching driver, once per
+    // archive. A driver the player later deletes stays removed.
+    private static synchronized void seedBundled(Context c, BundledTurnip driver) {
+        if (Prefs.of(c).getBoolean(driver.seeded, false)) return;
+        try {
+            if (!new File(root(c), DriverZip.safe(driver.name)).exists()) installBundled(c, driver);
+            Prefs.of(c).edit().putBoolean(driver.seeded, true).apply();
+        } catch (IOException e) {
+            android.util.Log.w("nxnative", "Could not install " + driver.name, e);
+        }
     }
 
-    /** The installed drivers, by folder name */
     static List<Info> installed(Context c) {
         List<Info> out = new ArrayList<>();
         File[] l = root(c).listFiles(d -> d.isDirectory() && !d.getName().startsWith("."));   // never .installing or .replaced-<name> (DriverZip)
@@ -97,16 +87,18 @@ final class GpuDriver {
     }
 
     // The GLES probe runs in the launcher. Persist its result for the separate game process.
-    private static final String ADRENO_8XX = "turnip_v39_adreno_8xx";
+    private static final String DEFAULT_GPU = "bundled_turnip_gpu";
 
     static void rememberGpu(Context c, String name) {
-        boolean compatible = name != null && name.matches("(?i)Adreno 8[0-9]{2}\\b.*");
-        Prefs.of(c).edit().putBoolean(ADRENO_8XX, compatible).commit();
+        BundledTurnip driver = BundledTurnip.forGpu(name);
+        if (BuildConfig.NX_TURNIP_BUNDLED && driver != null) seedBundled(c, driver);
+        Prefs.of(c).edit().putString(DEFAULT_GPU, name == null ? "" : name).commit();
     }
 
     private static String defaultDriver(Context c) {
-        if (!BuildConfig.NX_TURNIP_V39 || !Prefs.of(c).getBoolean(ADRENO_8XX, false)) return SYSTEM;
-        return DriverZip.safe(BUNDLED);
+        if (!BuildConfig.NX_TURNIP_BUNDLED) return SYSTEM;
+        BundledTurnip driver = BundledTurnip.forGpu(Prefs.of(c).getString(DEFAULT_GPU, null));
+        return driver == null ? SYSTEM : DriverZip.safe(driver.name);
     }
 
     static void select(Context c, Info i) {
@@ -273,11 +265,13 @@ final class GpuDriver {
         for (File f : zips) labels.add(f.getName() + Tx.s(R.string.game_the_app_s_gpu_drivers));
         labels.add(Tx.s(R.string.game_pick_a_zip));
         labels.add(Tx.s(R.string.game_download));   // DriverFetch: GitHub releases, only on a tap
-        if (BuildConfig.NX_TURNIP_V39) labels.add(BUNDLED + " (Adreno 8xx)");
+        if (BuildConfig.NX_TURNIP_BUNDLED)
+            for (BundledTurnip d : BundledTurnip.values()) labels.add(d.name + " (" + d.family + ")");
         new PadFocus.Builder(a).setTitle(Tx.s(R.string.game_install_a_driver_zip_with))
                 .setItems(labels.toArray(new String[0]), (d, w) -> {
-                    if (w == zips.size() + 2 && BuildConfig.NX_TURNIP_V39) {
-                        installInBackground(a, BUNDLED, () -> installBundled(a.getApplicationContext()), null);
+                    if (w >= zips.size() + 2 && BuildConfig.NX_TURNIP_BUNDLED) {
+                        BundledTurnip driver = BundledTurnip.values()[w - zips.size() - 2];
+                        installInBackground(a, driver.name, () -> installBundled(a.getApplicationContext(), driver), null);
                         return;
                     }
                     if (w == zips.size() + 1) { DriverFetch.dialog(a, request); return; }

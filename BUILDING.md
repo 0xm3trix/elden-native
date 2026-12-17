@@ -23,7 +23,7 @@ python -m venv "$env:TEMP/er-nup-env"
 New-Item -ItemType Directory -Force draft
 ```
 
-Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Turnip Gen8 V39 driver archive in `draft/Turnip_Gen8_V39.zip`. The script verifies both SHA-256 hashes before using them. Run `python build-standalone.py` to produce `draft/Elden-Native.apk` and its checksum. This is a debug-signed Play build.
+Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Turnip Gen8 V39 driver archive in `draft/Turnip_Gen8_V39.zip`. Download [Banner Standard R2](https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261217-r2/Turnip-v27.0.0-20261217-r2.zip) to `draft/Turnip-v27.0.0-20261217-r2.zip`. The script verifies all three SHA-256 hashes and checks both bundled drivers in the APK. Run `python build-standalone.py` to produce `draft/Elden-Native.apk` and its checksum. This is a debug-signed Play build.
 
 ## Development
 

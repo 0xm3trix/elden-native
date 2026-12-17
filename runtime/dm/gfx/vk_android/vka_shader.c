@@ -13,6 +13,8 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "vka_er_foliage.h"
+#include "vka_er_haze.h"
 #include "vka_layerreq.h"
 #include "plat/plat.h"
 #include <stdio.h>
@@ -415,6 +417,21 @@ static void gs_fill(uint64_t key, int stage, uint32_t **w, size_t *nb) {
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
     gs_fill(key, e->stage, w, nb);
+    if (e->stage != DMSH_VK_STAGE_FS || strcmp(DM_GAME_ID, "0400F5802371E000")) return;
+    int haze = e->key == ER_HAZE_KEY;
+    if (!haze && !er_foliage_key(e->key)) return;
+    int turnip740 = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && strstr(V.props.deviceName, "Adreno (TM) 740") != NULL;
+    if (!(haze ? VKA_ENV("DM_ER_HAZE", turnip740) : VKA_ENV("DM_ER_FOLIAGE", turnip740))) return;
+    size_t n;
+    uint32_t *out = haze ? er_haze_spv(*w, *nb / 4, &n) : er_foliage_spv(*w, *nb / 4, &n);
+    if (!out) {
+        VLOG("ER: unrecognized %s module %016llx, kept original", haze ? "fog" : "foliage", (unsigned long long)e->key);
+        return;
+    }
+    free(*w);
+    *w = out;
+    *nb = n * 4;
+    VLOG("ER: applied %s correction for %016llx", haze ? "fog" : "foliage", (unsigned long long)e->key);
 }
 // A library module's words. With the mesh draws drawn through compute (V.memu, vka_memu.c), a pixel shader of per-primitive inputs is only ever drawn behind the generated
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too
