@@ -18,6 +18,5 @@ shader_groups	/shader/=shader
 shader_note	ELDEN RING Tarnished Edition experimental shader archive scan
 shader_versions	v131072
 mem_used	0x5600000
-# Use the host's adjustable presentation limiter without changing resolution or game code.
+# Engine-native CSFlipper frame rate control (hle_fpslock.c): 60 / 45 / 40 / 30 / 20 fps at 1.0x speed.
 fps_limit	60
-fps_limit_present	1

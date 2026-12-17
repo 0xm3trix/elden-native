@@ -199,6 +199,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
         setContentView(root);
         clean(Prefs.clean(this));   // the saved clean picture applies to the controls and the panel strip too, not only to the overlay/log settings
+        applyDisplayRefresh();
         immersive();
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -1398,6 +1399,47 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return GameOrientation.fixedLandscape(b.width(), b.height(), getResources().getDisplayMetrics().density, Prefs.rotationAuto(this, titleId()));
     }
 
+    /** True when the active output frame rate divides 60 Hz cleanly (20, 30, or 60 fps);
+     *  keeps 120 Hz (system default) for 40, 45, >60, or uncapped modes so 40 fps paces evenly at 3 refreshes. */
+    boolean wants60Hz(String id) {
+        int cap = Prefs.limited(id) || Prefs.paced(id) ? Prefs.paceCap(this, id) : Prefs.fpsCap(this, id);
+        if (cap <= 0) return false;
+        int outFps = cap;
+        if (Lsfg.on(this)) {
+            int tgt = Lsfg.target(this);
+            outFps = tgt > 0 ? tgt : cap * Math.max(2, Lsfg.multiplier(this));
+        }
+        return outFps > 0 && outFps <= 60 && (60 % outFps) == 0;
+    }
+
+    /** Apply the optimal panel refresh mode (60 Hz vs system default 120 Hz) for the active FPS cap. */
+    void applyDisplayRefresh() { applyDisplayRefresh(wants60Hz(titleId())); }
+
+    void applyDisplayRefresh(boolean want60) {
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+        float want = want60 ? 60f : 0f;
+        int modeId = 0;
+        if (want60) {
+            android.view.Display d = getDisplay();
+            if (d != null) {
+                for (android.view.Display.Mode m : d.getSupportedModes()) {
+                    if (m.getRefreshRate() >= 59.0f && m.getRefreshRate() <= 61.0f) {
+                        android.view.Display.Mode cur = d.getMode();
+                        if (cur == null || (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight())) {
+                            modeId = m.getModeId();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (lp.preferredRefreshRate != want || lp.preferredDisplayModeId != modeId) {
+            lp.preferredRefreshRate = want;
+            lp.preferredDisplayModeId = modeId;
+            getWindow().setAttributes(lp);
+        }
+    }
+
     /** Full screen: the status and navigation bars (and the swipe handle) are hidden, a swipe from the edge shows them for a moment; the picture also runs under a display cutout */
     private void immersive() {
         getWindow().getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
@@ -1410,8 +1452,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) immersive();   // the bars come back after a dialog, the keyboard or the notification shade
-        else combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
+        if (hasFocus) {
+            immersive();   // the bars come back after a dialog, the keyboard or the notification shade
+            applyDisplayRefresh();   // re-assert 60 Hz / 120 Hz mode after Side Panel, dialogs, or shade dismissal
+        } else combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
         // Gamepad sticks, triggers and a DualShock's d-pad (hat axes) come as joystick motion events, which Android batches by default and hands over at the window's next
         // frame (Choreographer): up to one display refresh late (16.7 ms at 60 Hz), later when the main thread is busy then. Unbuffered, each reaches onGenericMotionEvent
         // and the host (Native.axes) as it arrives; the game reads it at its next input read. Button presses (key events) were never batched. Asked of the window's root
