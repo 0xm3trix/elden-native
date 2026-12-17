@@ -19,6 +19,10 @@ final class DriverOverlay {
         } else {
             name = custom.replace('_', ' ');
         }
-        return name.length() > 24 ? name.substring(0, 23) + "\u2026" : name;
+        return compact(name);
+    }
+
+    static String compact(String name) {
+        return name != null && name.length() > 24 ? name.substring(0, 23) + "\u2026" : name;
     }
 }

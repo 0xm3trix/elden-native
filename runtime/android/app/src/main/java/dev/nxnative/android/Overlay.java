@@ -62,6 +62,7 @@ final class Overlay {
             {"battery", Tx.s(R.string.game_battery_temperature_and_level)},
             {"tag", Tx.s(R.string.game_build_tag)},
             {"memory", Tx.s(R.string.game_memory_the_game_s_and)},
+            {"gpu_name", Tx.s(R.string.game_gpu_name)},
             {"driver", Tx.s(R.string.common_gpu_driver)},
     };
 
@@ -202,12 +203,13 @@ final class Overlay {
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
     /** The text for the top-right view, or null when no item there is on */
-    CharSequence tick(String driverLabel) {
+    CharSequence tick(String gpuLabel, String driverLabel) {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
                 cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
+        boolean gpuName = gpuLabel != null && Prefs.overlayItem(ctx, "gpu_name");
         boolean driver = driverLabel != null && Prefs.overlayItem(ctx, "driver");
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !driver) return null;
+        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !gpuName && !driver) return null;
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
@@ -242,6 +244,7 @@ final class Overlay {
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
+        if (gpuName) line(s, gpuLabel);
         if (driver) line(s, driverLabel);
         return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }

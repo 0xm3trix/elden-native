@@ -8,6 +8,9 @@ public final class DriverOverlayJvmTest {
 
     public static void main(String[] args) {
         Map<String, String> facts = new HashMap<>();
+        check(DriverOverlay.compact(null) == null);
+        check("Adreno 840".equals(DriverOverlay.compact("Adreno 840")));
+        check("12345678901234567890123\u2026".equals(DriverOverlay.compact("1234567890123456789012345")));
         check(DriverOverlay.name(facts, "System") == null);
         facts.put("driver.custom", "Turnip_Gen8_V39");
         facts.put("driver.customMapped", "1");

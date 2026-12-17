@@ -1094,6 +1094,7 @@
     <string name="game_build_tag">Build tag</string>
     <string name="game_battery_temperature_and_level">Battery temperature and level</string>
     <string name="game_cpu_clock_caps">CPU clock caps</string>
+    <string name="game_gpu_name">GPU name</string>
     <string name="game_gpu_time_a_frame">GPU time a frame</string>
     <string name="game_throttle_dot_green_yellow_red">Throttle dot (green / yellow / red)</string>
     <string name="game_frame_rate_and_frame_time">Frame rate and frame time</string>
