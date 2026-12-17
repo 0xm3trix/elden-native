@@ -415,6 +415,9 @@ final class GameSettings {
             if (GameUpscaler.mode(a, id) == GameUpscaler.MODE_FSR)   // only with FSR 1 chosen
                 picture.add(new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.common_fsr_sharpness), v -> sharpness(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         }
+        picture.add(new Ui.Setting(a, R.drawable.ic_tune, "Screen sharpening", v -> presentSharp(a, g, again))
+                .value(Prefs.PRESENT_SHARP_NAMES[Prefs.presentSharp(a, id)])
+                .note("Post-process RCAS sharpening at any resolution (live in-game).").chevron(a));
         picture.add(new Ui.Setting(a, R.drawable.ic_display, Tx.s(R.string.common_display), v -> display(a, g, again)).value(Tx.arr(R.array.arr_display)[Prefs.stretch(a, id) ? 1 : 0]).chevron(a));
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.game_aspect_ratio), v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
@@ -449,6 +452,8 @@ final class GameSettings {
         // system caps the GPU from those reports, at the cost of a higher GPU clock in menus (heat), so off unless the player turns it on
         speed.add(new Ui.Setting(a, R.drawable.er_chip, Tx.s(R.string.game_keep_gpu_clock_up), null).toggle(a, Prefs.keepGpuUp(a, id), (b, on) -> Prefs.keepGpuUp(a, id, on))
                 .says(Tx.s(R.string.game_keep_gpu_clock_up_on), Tx.s(R.string.game_keep_gpu_clock_up_off)));
+        speed.add(new Ui.Setting(a, R.drawable.er_chip, "Eco Power Mode", null).toggle(a, Prefs.ecoMode(a, id), (b, on) -> Prefs.ecoMode(a, id, on))
+                .says("Adaptive GPU DCVS, Prime CPU parking, boolean OQ & 4x aniso (live in-game).", "Full GPU clock floor and all CPU cores for maximum frame rate."));
         speed.add(track(recRows, Recommend.DRIVER, new Ui.Setting(a, R.drawable.er_chip, Tx.s(R.string.common_gpu_driver), v -> a.gpuDriver()).value(driverShort(a, id)).chevron(a)));
         if (BuildConfig.NX_LSFG) speed.add(new Ui.Setting(a, R.drawable.er_frames, Tx.s(R.string.settings_frame_generation),
                 v -> a.frameGen(again)).value(a.frameGenValue()).chevron(a));
@@ -1121,6 +1126,12 @@ final class GameSettings {
     private static void dlssSharp(MainActivity a, Game g, Runnable done) {   // the DLSS stand-in's RCAS (DlssTune, DM_VK_DLSS_SHARP; GSR 2's and FSR 1's); the in-game panel changes it live
         StepSlider.dialog(a, DlssTune.sharpTitle(GameUpscaler.dlssMode(a, g.titleId)), " · " + g.name, DlssTune.sharpNames(), GameUpscaler.dlssSharp(a, g.titleId), Tx.s(R.string.game_softer), Tx.s(R.string.game_sharper),
                           DlssTune.sharpName(DlssTune.SHARP_DEFAULT), GameUpscaler.ownDlssSharp(a, g.titleId), v -> GameUpscaler.dlssSharp(a, g.titleId, v), done);
+    }
+
+    private static void presentSharp(MainActivity a, Game g, Runnable done) {   // standalone post-present RCAS sharpening (DM_VK_PRESENT_SHARP); live in the in-game panel
+        StepSlider.dialog(a, "Screen sharpening", " · " + g.name, Prefs.PRESENT_SHARP_NAMES, Prefs.presentSharp(a, g.titleId),
+                          "Off", "Sharpest", Prefs.PRESENT_SHARP_NAMES[0], Prefs.presentSharp(a, g.titleId) > 0,
+                          v -> Prefs.presentSharp(a, g.titleId, v == null ? 0 : v), done);
     }
 
     private static void motionSens(MainActivity a, Game g, Runnable done) {   // the phone's gyro scale (Prefs.MOTION_PCT, DM_MOTION_SENS); read when the game starts

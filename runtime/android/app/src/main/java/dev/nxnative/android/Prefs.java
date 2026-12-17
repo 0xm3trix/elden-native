@@ -583,6 +583,19 @@ final class Prefs {
      */
     static boolean keepGpuUp(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_adpf_span_any", titleId), false); }
     static void keepGpuUp(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_adpf_span_any", titleId), on).commit(); }
+    /** Game settings › Speed › Eco Power Mode (DM_VK_ECO_MODE, live in-game): unlocks KGSL GPU floor to adaptive governor, parks Prime CPU cores & relaxes ADPF. Off by default. */
+    static boolean ecoMode(Context c, String titleId) { return of(c).getBoolean(gameKey("eco_mode", titleId), false); }
+    static void ecoMode(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("eco_mode", titleId), on).commit(); }
+    /** Standalone post-present AMD RCAS sharpening (DM_VK_PRESENT_SHARP: 0..100, live in-game). Off by default. */
+    static final int[] PRESENT_SHARP_PCT = {0, 25, 50, 75, 100};
+    static final String[] PRESENT_SHARP_NAMES = {"Off", "Low (25%)", "Medium (50%)", "High (75%)", "Max (100%)"};
+    static int presentSharp(Context c, String titleId) {
+        int i = of(c).getInt(gameKey("present_sharp", titleId), 0);
+        return i >= 0 && i < PRESENT_SHARP_PCT.length ? i : 0;
+    }
+    static void presentSharp(Context c, String titleId, int i) {
+        of(c).edit().putInt(gameKey("present_sharp", titleId), Math.max(0, Math.min(i, PRESENT_SHARP_PCT.length - 1))).commit();
+    }
     /** Game settings › Fast FP16 shader math (TU_DEBUG=fp16, FD_MESA_DEBUG=fp16: Mesa reads them, the host reads no DM_ switch): native 16-bit half-precision ALU instructions on Turnip. Off by default */
     static boolean fp16(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_fp16", titleId), false); }
     static void fp16(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_fp16", titleId), on).commit(); }

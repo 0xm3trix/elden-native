@@ -247,8 +247,9 @@ static int oq_on(void) {
     return g_oq = 1;
 }
 static void oq_rec(uint32_t q, uint32_t end) {
+    int vka_eco_mode(void);
     if (end) vk.vkCmdEndQuery(g_cb, OQ.pool, q);
-    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, OQ.precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    else vk.vkCmdBeginQuery(g_cb, OQ.pool, q, (OQ.precise && VKA_ENV("DM_VK_OQ_PRECISE", !vka_eco_mode())) ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
 }
 static void oq_close(void) { if (g_oq_open) { g_oq_open = 0; oq_rec((uint32_t)((g_oq_head - 1) % OQ_N), 1); vka_draw_run_break(); } }   // (an instanced run is not extended past the query)
 void vka_oq_pass_end(void) { oq_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it

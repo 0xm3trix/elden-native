@@ -1160,13 +1160,19 @@ static double g_p90_sum; static uint64_t g_p90_n;
 // aiming at the current period (50 ms, or the 33.3 ms cap the auto floor had) sees that frame on target and never raises the clock. Aiming at the shortest period keeps the
 // clock where the game can step back up. DM_VK_GPU_FLOOR_PERIOD=<ms> (live; default 0 = the shortest period) sets it instead (33.3: the cap before 2026-11-05)
 __attribute__((weak)) int dm_fps_cap_get(void) { return 0; }
+__attribute__((weak)) int nxhost_fps_limit_get(void) { return 0; }
+static int active_fps_cap(void) {
+    int cap = dm_fps_cap_get();
+    if (cap <= 0) cap = nxhost_fps_limit_get();
+    return cap;
+}
 _Atomic int64_t vka_period_min_ns;   // the shortest present period the game asked for (vka_perf.c vka_perf_frame); 0 = none yet
 int64_t vka_floor_period_ns(void) {
     double ms = VKA_ENVF("DM_VK_GPU_FLOOR_PERIOD", 0.0);
     if (ms >= 4 && ms <= 200) return (int64_t)(ms * 1e6);
     int64_t m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed), v = 16666667;
     int64_t r = m >= 4000000 && m < v ? m : v;
-    int cap = dm_fps_cap_get();
+    int cap = active_fps_cap();
     if (cap > 0) { int64_t c = 1000000000ll / cap; if (r < c) r = c; }
     return r;
 }
@@ -1177,7 +1183,7 @@ void vka_floor_span(uint64_t frame, uint64_t ns) {           // the completion t
 }
 uint64_t vka_floor_span_of(uint64_t frame) { unsigned k = frame % FSPAN; return atomic_load(&g_fspan_f[k]) == frame ? atomic_load(&g_fspan[k]) : 0; }   // 0 = not in (vka_perf.c DM_VK_ADPF_SPAN)
 static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
-static int floor_auto(int top, uint64_t f) {
+static int floor_auto(int top, uint64_t f, int host_bin) {
     static int cur = -1; static uint64_t last_f, changed_f;
     if (cur < 0 || cur > top) cur = top;
     if (f == last_f) return cur;
@@ -1193,14 +1199,21 @@ static int floor_auto(int top, uint64_t f) {
     // A step down that has to be taken back within 60 frames is not tried again for a while (300 frames, doubling up to 4,800 each time it fails again): on the Adreno
     // 840 a floor of 75 instead of 100 added 5-15 ms to the level's span at once, and the controller went up and down every few frames
     static uint64_t hold_until, backoff = 300, lowered_f;
+    // On host-DCVS Adreno GPUs (e.g. Adreno 830), KGSL only supports 0 (pure DCVS governor) or highest (100%):
+    // stepping 100 -> 75 -> 50 -> 25 -> 0 wastes 240 frames still pinned at 1100 MHz. Step directly 0 <-> top there.
     if (p90 > per - 0.5) cur = top;
-    else if (p90 > per - hi) cur = cur + 25 > top ? top : cur + 25;
-    else if (p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = cur - 25 < 0 ? 0 : cur - 25; lowered_f = f; }
+    else if (p90 > per - hi) cur = host_bin ? top : (cur + 25 > top ? top : cur + 25);
+    else if (p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = host_bin ? 0 : (cur - 25 < 0 ? 0 : cur - 25); lowered_f = f; }
     if (cur > was && lowered_f && f - lowered_f < 60) { hold_until = f + backoff; backoff = backoff * 2 > 4800 ? 4800 : backoff * 2; lowered_f = 0; }
     if (lowered_f && f - lowered_f > 600) { backoff = 300; lowered_f = 0; }   // a step down that held
     if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor %d -> %d %%: frame %llu, span p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per); }
     g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
     return cur;
+}
+int vka_eco_mode(void) {
+    int e = VKA_ENV("DM_VK_ECO_MODE", -1);
+    if (e >= 0) return e != 0;
+    return 0;
 }
 void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at each floor step since the last call
     uint64_t t = 0; for (int i = 0; i < 5; i++) t += g_floor_frames[i];
@@ -1396,7 +1409,13 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // every such submission handed over has completed. A submission is counted when its span op is posted (vka_floor_tail_add) and the count is given back by that op on
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 0) : -1; }
+static int floor_mode(void) {
+    if (!(V.perf_hint || g_kg_n)) return -1;
+    int cap = active_fps_cap();
+    // Auto-enable adaptive GPU clock floor when capped at <= 40 fps so light scenes release the max-clock pin
+    int def_mode = (cap > 0 && cap <= 40) ? 1 : 0;
+    return VKA_ENV("DM_VK_GPU_FLOOR_AUTO", def_mode);
+}
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
@@ -1414,11 +1433,37 @@ void vka_floor_done(int counted) {     // the completion thread, that submission
 void vka_gpu_floor(void) {
     int mode = floor_mode(); if (mode < 0 || mode == 2) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
-    uint64_t vka_frame(void);
+    uint64_t vka_frame(void); int vka_thermal_status(void);
     uint64_t f = vka_frame();
-    if (mode == 1) s = floor_auto(s, f);
+    int eco = vka_eco_mode();
+    static int was_eco = -1, th_guard = 0;
+    static uint64_t th_cool_f;
+    int eco_changed = (was_eco >= 0 && eco != was_eco);
+    was_eco = eco;
+    int th_changed = 0;
+    if (!eco && VKA_ENV("DM_VK_THERMAL_GUARD", 1) != 0) {
+        int th = vka_thermal_status();
+        if (!th_guard && th >= 3) {
+            th_guard = 1; th_cool_f = 0; th_changed = 1;
+            VLOG("Thermal guard ON (thermal %d): releasing KGSL GPU clock pin to DCVS to reduce heat (DM_VK_THERMAL_GUARD)", th);
+        } else if (th_guard && th >= 0 && th <= 2) {
+            if (!th_cool_f) th_cool_f = f;
+            if (th <= 1 || f >= th_cool_f + 300) {
+                th_guard = 0; th_cool_f = 0; th_changed = 1;
+                VLOG("Thermal guard OFF (thermal %d): restoring KGSL GPU clock floor", th);
+            }
+        } else if (th_guard && th >= 3) {
+            th_cool_f = 0;
+        }
+    } else if (th_guard) {
+        th_guard = 0; th_cool_f = 0; th_changed = 1;
+    }
+    // Eco Mode or Thermal Guard (thermal >= 3): leave KGSL at 0 % (pure kernel DCVS governor).
+    // On host-DCVS Adreno GPUs any floor > 0 pins max clock; pure DCVS scales smoothly and cuts heat immediately.
+    if (eco || th_guard) s = 0;
+    else if (mode == 1) s = floor_auto(s, f, !V.perf_hint && g_kg_host);
     static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
-    int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
+    int again = eco_changed || th_changed || (!V.perf_hint && (f >= sent_f + 30 || f < sent_f));
     if (again) sent_f = f;
     floor_set_(s, 0, again);
 }

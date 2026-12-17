@@ -2646,7 +2646,11 @@ static VkSampler sampler_of(const samp_par *p) {
     for (int i = 0; i < g_nsamp; i++) if (!memcmp(&g_samp[i].p, p, sizeof *p)) return g_samp[i].s;
     if (g_nsamp >= (int)g_nsamp_slots) { VRED_ONCE("more than %u distinct samplers", g_nsamp_slots); return VK_NULL_HANDLE; }
     int mip = p->minf >= NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST;
-    float aniso = p->aniso > 1 ? (p->aniso < V.props.limits.maxSamplerAnisotropy ? p->aniso : V.props.limits.maxSamplerAnisotropy) : 1;
+    int vka_eco_mode(void);
+    float max_a = V.props.limits.maxSamplerAnisotropy;
+    float eco_cap = (float)VKA_ENVF("DM_VK_MAX_ANISO", vka_eco_mode() ? 4.0 : 0.0);
+    if (eco_cap >= 1.0f && eco_cap < max_a) max_a = eco_cap;
+    float aniso = p->aniso > 1 ? (p->aniso < max_a ? p->aniso : max_a) : 1;
     float bias = p->lod_bias, bl = V.props.limits.maxSamplerLodBias; if (bias > bl) bias = bl; if (bias < -bl) bias = -bl;
     int white = p->border[0] > 0.5f && p->border[3] > 0.5f, opaque = p->border[3] > 0.5f;
     VkSamplerCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,

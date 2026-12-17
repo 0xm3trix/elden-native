@@ -422,6 +422,17 @@ static void *motion_thread(void *arg) {
     const ASensor *acc = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_ACCELEROMETER) : NULL, *gyr = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_GYROSCOPE) : NULL;
     ASensorEventQueue *q = m ? ASensorManager_createEventQueue(m, lp, 1, NULL, NULL) : NULL;
     int gyro = gyr && !env_off("DM_MOTION") && !env_off("DM_PHONE_MOTION");
+    int skip_all = env_off("DM_PHONE_MOTION") || env_off("DM_MOTION");
+#if defined(DM_GAME_ID)
+    // Elden Ring does not use gyro aim or shake controls: skip 200 Hz accel+gyro polling unless DM_PHONE_MOTION=1
+    if (!strcmp(DM_GAME_ID, "0400F5802371E000") && !getenv("DM_PHONE_MOTION")) { skip_all = 1; gyro = 0; }
+#endif
+    if (skip_all) {
+        if (q) ASensorManager_destroyEventQueue(m, q);
+        LOG("input: phone sensors off (saves 400 Hz accel/gyro wakeups; set DM_PHONE_MOTION=1 to enable)");
+        atomic_store(&g_mo_looper, NULL);
+        return NULL;
+    }
     if (!q || !acc) { LOG("[RED] input: no accelerometer (sensor manager %p): no phone motion", (void *)m); atomic_store(&g_mo_run, 0); }
     else {
         // 200 Hz, the console's own six-axis rate and the most Android gives without the high-sampling-rate permission (was 100 Hz): a sample per entry of the history a game reads

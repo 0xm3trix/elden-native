@@ -289,17 +289,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (handle != null) handle.setVisibility(!clean && controlsVisible ? View.VISIBLE : View.GONE);
     }
 
+    /** Whether Prime CPU cores should stay parked (Eco Mode or <= 30 fps cap). */
+    boolean wantsPrimeParked(String id) {
+        if (Prefs.ecoMode(this, id)) return true;
+        int cap = Prefs.limited(id) || Prefs.paced(id) ? Prefs.paceCap(this, id) : Prefs.fpsCap(this, id);
+        return cap > 0 && cap <= 30;
+    }
     /** Thread placement (Native.pinThreads): every 5 s, for threads the game and the replay start later; stops when the phone reports no clocks */
     private final Runnable pinRun = this::pinTick;
     private void pinTick() {
+        if (wantsPrimeParked(titleId())) return;
         if (Native.pinThreads() < 0) return;
         ui.postDelayed(pinRun, 5000);
     }
     /** At the start and when a recreated screen attaches to the running game (attach: the old screen's loops were stopped); one loop, never two */
     private void pinStart() {
         ui.removeCallbacks(pinRun);
-        if (Prefs.pinThreads(this, titleId())) ui.postDelayed(pinRun, 2000);
+        if (Prefs.pinThreads(this, titleId()) && !wantsPrimeParked(titleId())) ui.postDelayed(pinRun, 2000);
     }
+    /** Re-evaluate Prime-core pinning after live Eco Mode or FPS cap changes from the in-game panel. */
+    void refreshPinThreads() { pinStart(); }
 
     /**
      * The skipped-work notice (SkipNotice): every 5 s from 30 s after the start, ask the host whether the replay skipped a large share of the game's draws for causes of the
@@ -556,6 +565,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prof != null) env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
+        int sharpPct = Prefs.PRESENT_SHARP_PCT[Prefs.presentSharp(this, id)];
+        if (sharpPct > 0) env.add("DM_VK_PRESENT_SHARP=" + sharpPct);   // standalone post-present RCAS sharpening (live in-game)
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
         int cap = Prefs.fpsCap(this, id);   // the game's own frame rate cap (its in-game panel, its Game settings), else the main screen's (unset: the profile's fps_target)
         if (Prefs.paced(id)) {   // speed follows the measured rate: presents on the host's own tick at the display's refresh rate, no interval locking, and a frame limit (Prefs.PACE_CAPS)
@@ -576,6 +587,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (Prefs.instancedDraws(this, id)) env.add("DM_VK_INSTANCE=1");   // Game settings › Instanced draws
         if (Prefs.classicPasses(this, id)) env.add("DM_VK_CLASSIC_RP=1");   // Game settings › Classic render passes
         if (Prefs.keepGpuUp(this, id)) env.add("DM_VK_ADPF_SPAN_ANY=1");   // Game settings › Keep GPU clock up (off: the ADPF reports keep the span only for the ADPF floor)
+        if (Prefs.ecoMode(this, id)) env.add("DM_VK_ECO_MODE=1");          // Game settings › Eco Power Mode (live in-game)
         if (!Prefs.layerBuild(this, id)) env.add("DM_VK_LAYER=0");   // Game settings › Shaders while playing off: no run-time shader layer (the game then needs a library, as before)
         if (Prefs.skipLayersGame(id) && Prefs.skipLayers(this, id)) env.add("DM_VK_SKIP_FS=" + Prefs.skipLayersKeys(id));   // Game settings › Speedhack: Turn off hidden layers
         if (Prefs.fp16(this, id)) { env.add("TU_DEBUG=fp16"); env.add("FD_MESA_DEBUG=fp16"); }   // Game settings › Fast FP16 shader math

@@ -19,7 +19,10 @@
 #include <dirent.h>
 #include <string.h>
 #include <pthread.h>
+#include <sched.h>
+#include <math.h>
 uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
+int vka_eco_mode(void);
 
 typedef struct APerformanceHintManager APerformanceHintManager;
 typedef struct APerformanceHintSession APerformanceHintSession;
@@ -116,16 +119,93 @@ void vka_perf_thread(int nice) {
 // controller went to 20 fps, and 39 against the new 50 ms target read as on target, so the cap never rose (OoT, 1 run of 6 stuck at 734 MHz for good). The floor itself
 // held: KGSL's "highest" is the cap. Against the shortest period the same frame reads 2-3 times over target (docs/reference/frame-rate.md "The GPU stays at a low clock
 // after a menu: the system's cap, moved by the ADPF reports")
+static int pace_thermal(float *headroom);
 static int span_pct(void) { int vka_floor_on(void), vka_floor_adpf(void); return vkpace_span_pct(VKA_ENV("DM_VK_ADPF_SPAN", -1), VKA_ENV("DM_VK_ADPF_SPAN_ANY", 0), vka_floor_on(), vka_floor_adpf()); }
+static int span_auto_on(void) {
+    int vka_floor_on(void);
+    if (vka_eco_mode() || !vka_floor_on() || VKA_ENV("DM_VK_ADPF_SPAN", -1) >= 0 || VKA_ENV("DM_VK_ADPF_SPAN_ANY", 0)) return 0;
+    int def = !strcmp(DM_GAME_ID, "0400F5802371E000") && V.props.vendorID == 0x5143 && V.props.deviceID == 0x44050000;
+    return VKA_ENV("DM_VK_ADPF_SPAN_AUTO", def) != 0;
+}
+// Prime CPU core parking: park Prime cores (e.g. cpu6-7 @ 4.32 GHz on Snapdragon 8 Elite)
+// so game and Vulkan worker threads run on the efficient/mid cores (cpu0-5, 0x3f).
+// Active whenever Eco Mode is ON, DM_VK_PARK_PRIME=1, or automatically at <= 30 fps cap (DM_VK_PARK_PRIME=-1).
+// Restores all cores immediately when turned OFF live or when raising the FPS cap above 30.
+// No-op on symmetric SoCs or if DM_VK_AFF_ALL / DM_VK_AFF_REPLAY is explicitly set.
+__attribute__((weak)) int dm_fps_cap_get(void);
+__attribute__((weak)) int nxhost_fps_limit_get(void);
+static void eco_affinity_sync(int eco) {
+    static int init, eff_cnt, all_cnt, was_park = -1;
+    static unsigned eff_mask, all_mask;
+    static uint64_t last_sweep_f;
+    if (!init) {
+        init = 1;
+        unsigned long khz[16] = {0}, max_khz = 0;
+        for (int c = 0; c < 16; c++) {
+            char p[96]; FILE *f;
+            snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+            if (!(f = fopen(p, "re"))) continue;
+            if (fscanf(f, "%lu", &khz[c]) == 1 && khz[c] > 0) {
+                all_mask |= (1u << c); all_cnt++;
+                if (khz[c] > max_khz) max_khz = khz[c];
+            }
+            fclose(f);
+        }
+        if (max_khz > 0) {
+            for (int c = 0; c < 16; c++) if (khz[c] > 0 && khz[c] < max_khz) { eff_mask |= (1u << c); eff_cnt++; }
+        }
+    }
+    if (!eff_mask || eff_mask == all_mask) return;
+    if (VKA_ENV("DM_VK_AFF_ALL", 0) != 0 || VKA_ENV("DM_VK_AFF_REPLAY", 0) != 0) return;
+    int park_env = VKA_ENV("DM_VK_PARK_PRIME", -1);
+    int cap = (&dm_fps_cap_get) ? dm_fps_cap_get() : 0;
+    if (cap <= 0 && &nxhost_fps_limit_get) cap = nxhost_fps_limit_get();
+    int park = (park_env >= 0) ? (park_env != 0) : (eco || (cap > 0 && cap <= 30));
+    uint64_t f = vka_frame();
+    int changed = (park != was_park);
+    if (!changed && !(park && f >= last_sweep_f + 120)) return;
+    if (was_park < 0 && !park) { was_park = 0; return; }   // never touch affinity on boot if parking is OFF
+    was_park = park;
+    last_sweep_f = f;
+    unsigned mask = park ? eff_mask : all_mask;
+    cpu_set_t cs; CPU_ZERO(&cs);
+    for (int c = 0; c < 16; c++) if ((mask >> c) & 1u) CPU_SET(c, &cs);
+    DIR *d = opendir("/proc/self/task");
+    int n = 0;
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            int tid = atoi(de->d_name);
+            if (tid > 0 && !sched_setaffinity((pid_t)tid, sizeof cs, &cs)) n++;
+        }
+        closedir(d);
+    }
+    if (changed) VLOG("CPU Prime parking %s (%s): CPU mask %#x (%d/%d cores, %d threads); Eco Mode %s, ADPF %s",
+                      park ? "ON" : "OFF", eco ? "eco" : (cap > 0 && cap <= 30) ? "30fps cap" : "DM_VK_PARK_PRIME",
+                      mask, park ? eff_cnt : all_cnt, all_cnt, n, eco ? "ON" : "OFF", eco ? "paused" : "active");
+}
 static int64_t span_target(double period_s, int pct) { (void)period_s; int64_t vka_floor_period_ns(void); return vka_floor_period_ns() * pct / 100; }
 uint64_t vka_floor_span_of(uint64_t f); uint64_t vka_frame_start_ns(uint64_t f); uint64_t now_ns(void);
 static void pace_tick(double period_s);
+int vka_thermal_status(void) {   // cached AThermal_getCurrentThermalStatus (polled at most every 2 s)
+    static _Atomic uint64_t last_ns; static _Atomic int last_st = -1;
+    uint64_t tn = now_ns(), prev = atomic_load_explicit(&last_ns, memory_order_relaxed);
+    if (prev && tn - prev < 2000000000ull) return atomic_load_explicit(&last_st, memory_order_relaxed);
+    if (!atomic_compare_exchange_strong(&last_ns, &prev, tn)) return atomic_load_explicit(&last_st, memory_order_relaxed);
+    float hr = 0; int st = pace_thermal(&hr);
+    atomic_store_explicit(&last_st, st, memory_order_relaxed);
+    return st;
+}
 void vka_perf_frame(double period_s) {
+    int eco = vka_eco_mode();
+    eco_affinity_sync(eco);
     pace_tick(period_s);
     if (period_s > 0.004 && period_s < 0.2) {   // the shortest period the game asked for (vka_dev.c vka_floor_period_ns)
         extern _Atomic int64_t vka_period_min_ns; int64_t p = (int64_t)(period_s * 1e9), m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed);
         if (!m || p < m) atomic_store_explicit(&vka_period_min_ns, p, memory_order_relaxed);
     }
+    // Eco Mode: pause ADPF work-duration reports so PowerHAL lets the kernel governor scale down cleanly.
+    if (eco) return;
     if (!avail()) return;
     vka_perf_thread(0);
     static __thread int64_t last; struct timespec ts; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
@@ -134,15 +214,24 @@ void vka_perf_frame(double period_s) {
     int64_t gpu = 0;   // the newest frame whose GPU time is in (it comes in a few frames late)
     int64_t s_start = 0, s_total = 0;   // DM_VK_ADPF_SPAN: that frame's start (CLOCK_MONOTONIC) and its span
     int with_gpu = H.report2 && H.wd_create && H.wd_gpu && VKA_ENV("DM_VK_ADPF_GPU", 1), pct = with_gpu ? span_pct() : 0;   // (the span goes in the reports with GPU time only)
+    int auto_span = with_gpu && !pct && span_auto_on();
+    int thermal_ok = 1;
+    if (auto_span) {
+        static __thread uint64_t th_at; static __thread int th_st;
+        uint64_t tn = now_ns();
+        if (!th_at || tn - th_at >= 2000000000ull) { float hr = 0; th_st = pace_thermal(&hr); th_at = tn; }
+        thermal_ok = th_st < 4;   // back off span boosting at CRITICAL thermal status
+    }
     if (with_gpu) {
         static __thread uint64_t reported; uint64_t f = vka_frame();
         for (uint64_t k = 2; k < 14 && k < f; k++) {
             uint64_t g = f - k; double gm = mtl_gpu_ms(g); if (!(gm > 0)) continue;
-            if (!pct) { gpu = (int64_t)(gm * 1e6); break; }
+            if (!pct && !(auto_span && thermal_ok && gm >= 8.0)) { gpu = (int64_t)(gm * 1e6); break; }
             if (g <= reported) break;   // reported already: nothing newer is in
             uint64_t sp = vka_floor_span_of(g), st = vka_frame_start_ns(g), now = now_ns();
             if (!sp || !st || st > now || now - st > 2000000000ull) continue;
             gpu = (int64_t)(gm * 1e6); s_total = (int64_t)sp; s_start = w - (int64_t)(now - st); reported = g;
+            if (!pct) pct = 100;
             break;
         }
     }
@@ -217,6 +306,19 @@ static void pace_gpu(char *b, size_t n) {
     }
     snprintf(b, n, "not readable");
 }
+static void pace_power(char *b, size_t n) {   // battery power draw from sysfs (current_now uA * voltage_now uV -> Watts)
+    long long ua = 0, uv = 0; FILE *f;
+    int ok_i = 0, ok_v = 0;
+    if ((f = fopen("/sys/class/power_supply/battery/current_now", "re"))) { ok_i = fscanf(f, "%lld", &ua) == 1; fclose(f); }
+    if ((f = fopen("/sys/class/power_supply/battery/voltage_now", "re"))) { ok_v = fscanf(f, "%lld", &uv) == 1; fclose(f); }
+    if (!ok_i || !ok_v || !uv) { snprintf(b, n, "n/a"); return; }
+    char st[32] = "";
+    if ((f = fopen("/sys/class/power_supply/battery/status", "re"))) { if (fgets(st, sizeof st, f)) st[strcspn(st, "\r\n")] = 0; fclose(f); }
+    double scale = (llabs(uv) > 100000ll) ? 1e12 : 1e6;   // uA*uV vs mA*mV
+    double w = fabs((double)ua) * fabs((double)uv) / scale;
+    if (!strncmp(st, "Charging", 8) || !strncmp(st, "Full", 4)) snprintf(b, n, "%s (%.2f W)", st, w);
+    else snprintf(b, n, "%.2f W", w);
+}
 // The second pace line: where the recording's time goes. Its parts a frame: the draws (the timed sample's mean per draw, vka_draw.c, times the draws), the texture work at each
 // submission's start (vka_tex_prepare), the rest of the start, the commit; the remainder is the walk of the other records (passes, clears, copies, barriers, state). The
 // start is split (vka_exec_begin_parts) into the wait for a command buffer slot's fence (the GPU's work, not the replay thread's), the segment joins with their queue-idle
@@ -267,17 +369,17 @@ static void pace_tick(double period_s) {
     if (f > 10 && f - 10 > sampled) sampled = f - 10;
     if (now - P.t0 < (uint64_t)ms * 1000000ull) return;
     double s = (now - P.t0) / 1e9, nf = f > P.f0 ? (double)(f - P.f0) : 0;
-    char itv[96], cpus[160], gpus[48]; vkpace_intervals(&P, itv, sizeof itv); pace_cpu(cpus, sizeof cpus); pace_gpu(gpus, sizeof gpus);
+    char itv[96], cpus[160], gpus[48], pwr[48]; vkpace_intervals(&P, itv, sizeof itv); pace_cpu(cpus, sizeof cpus); pace_gpu(gpus, sizeof gpus); pace_power(pwr, sizeof pwr);
     int fl = -1, flr = 0; const char *fk = vka_floor_state(&fl, &flr); int wfps = 0; double hz = 0; vka_present_rates(&wfps, &hz);
     float head; int th = vka_thermal(&head);
     int pct = H.report2 && H.wd_create && H.wd_gpu && VKA_ENV("DM_VK_ADPF_GPU", 1) ? span_pct() : 0;
     pthread_mutex_lock(&g_mu); int have = g_state > 0 && g_s; int64_t tg = g_target; pthread_mutex_unlock(&g_mu);   // (other threads join the session under g_mu)
-    char adpf[64]; if (!have) snprintf(adpf, sizeof adpf, "no session"); else if (pct) snprintf(adpf, sizeof adpf, "span against %.1f ms", tg / 1e6); else snprintf(adpf, sizeof adpf, "present period against %.1f ms", tg / 1e6);
+    char adpf[64]; if (vka_eco_mode()) snprintf(adpf, sizeof adpf, "paused (eco)"); else if (!have) snprintf(adpf, sizeof adpf, "no session"); else if (pct) snprintf(adpf, sizeof adpf, "span against %.1f ms", tg / 1e6); else snprintf(adpf, sizeof adpf, "present period against %.1f ms", tg / 1e6);
     char flb[48]; if (fl < 0) snprintf(flb, sizeof flb, "%s", fk); else snprintf(flb, sizeof flb, "%s %d %% (%d)", fk, fl, flr);
     VLOG("pace up to frame %llu (%.1f s): interval %s; %.1f fps; GPU busy p50/p90 %.1f/%.1f ms, recording start to GPU end p50/p90 %.1f/%.1f ms; replay recording %.1f ms a frame (its CPU %.1f), %.0f draws; "
-         "GPU clock floor %s; ADPF %s; window %d fps, panel %.2f Hz; thermal %d, headroom %.2f; CPU MHz %s; GPU MHz %s",
+         "GPU clock floor %s; ADPF %s; window %d fps, panel %.2f Hz; thermal %d, headroom %.2f; CPU MHz %s; GPU MHz %s; power %s%s",
          (unsigned long long)f, s, itv, nf / s, vkpace_pct(P.gpu_us, P.ng, 50), vkpace_pct(P.gpu_us, P.ng, 90), vkpace_pct(P.span_us, P.ns, 50), vkpace_pct(P.span_us, P.ns, 90),
-         nf ? (rec - P.rec0) / 1e6 / nf : 0.0, nf ? (cpu - P.cpu0) / 1e6 / nf : 0.0, nf ? (draws - P.draws0) / nf : 0.0, flb, adpf, wfps, hz, th, (double)head, cpus, gpus);
+         nf ? (rec - P.rec0) / 1e6 / nf : 0.0, nf ? (cpu - P.cpu0) / 1e6 / nf : 0.0, nf ? (draws - P.draws0) / nf : 0.0, flb, adpf, wfps, hz, th, (double)head, cpus, gpus, pwr, vka_eco_mode() ? " [eco]" : "");
     pace_cost(f, nf, draws - P.draws0, nf ? (rec - P.rec0) / 1e6 / nf : 0.0);
     vkpace_reset(&P, now, f, draws, rec, cpu);
 }
