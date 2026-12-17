@@ -802,8 +802,14 @@ static void frame_rate(double period) {
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
     if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    int r = set_rate ? set_rate(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
-    VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
+    // For rates > 60 fps or non-60Hz divisors of 120 Hz (e.g. 40 fps = 3 refreshes at 120 Hz), request 120 Hz
+    // from SurfaceFlinger; for 60 Hz divisors (20/30/60 fps), request exact 60 Hz so Android locks the panel's
+    // native 60 Hz mode instead of bouncing to 120 Hz; display timing paces exact frame holds either way.
+    float win_fps = (fps > 60 || (fps > 0 && (60 % fps) != 0 && (120 % fps) == 0)) ? 120.0f
+                  : (fps > 0 && fps <= 60 && (60 % fps) == 0) ? 60.0f : (float)fps;
+    int r = set_rate ? set_rate(g_win, win_fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
+    if (win_fps != (float)fps) VLOG("window frame rate %d fps (panel hint %.0f Hz)%s", fps, win_fps, r ? " (not taken)" : "");
+    else VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)

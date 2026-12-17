@@ -677,6 +677,7 @@ final class SidePanel extends FrameLayout {
                 int v = Prefs.PACE_CAPS[id - 3000];
                 Prefs.fpsCap(act, game(), v);
                 Native.fpsLimitSet(v > 0 ? v : Prefs.paced(game()) ? 60 : 0);   // 60 fps: a paced game's fastest rate; for another, no limit (the game's own interval)
+                if (act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh();
                 refresh();
             });
         } else {
@@ -693,6 +694,7 @@ final class SidePanel extends FrameLayout {
                 int v = Prefs.FPS_CAPS[id - 2000];
                 Prefs.fpsCap(act, game(), v);   // the running game's own cap from now on (the main screen's stays the default of the others)
                 Native.fpsCapSet(v);
+                if (act instanceof GameActivity) ((GameActivity) act).applyDisplayRefresh();
                 refresh();
             });
         }
