@@ -165,7 +165,7 @@ final class TouchControls extends View {
     }
     /** Settings › Show / hide button: the small button at the top centre that shows or hides the controls (on by default), for every game */
     static boolean toggleButton(Context c) { return Prefs.open(c, "touch_controls").getBoolean("button", false); }
-    static boolean mobile(Context c) { return Prefs.open(c, "touch_controls").getBoolean("mobile", false); }
+    static boolean mobile(Context c) { return Prefs.open(c, "touch_controls").getBoolean("mobile", true); }
     static void mobile(Context c, boolean on) { Prefs.open(c, "touch_controls").edit().putBoolean("mobile", on).commit(); }
     private String styleKey(String name) { return mobile ? "mobile_" + name : name; }
     private void readStyle() {
@@ -718,17 +718,20 @@ final class TouchControls extends View {
     }
 
     private void drawControls(Canvas c) {
+        if (mobile && opacity > 0) {
+            if (artwork == null) artwork = new MobileArtwork(getContext());
+            artwork.frame(android.os.SystemClock.uptimeMillis());
+            if (isShown() && getWindowVisibility() == VISIBLE) postInvalidateDelayed(33);
+        } else if (mobile) return;
         for (int i = 0; i < n; i++) {
             boolean off = editing && hid[i];   // hidden by the player: faint with a stroke through it, in the editor only
             boolean held = pressed[i] != 0 && !off;
             dim = off ? 0.35f : 1f;
             fill.setColor(held ? Color.argb(alpha(0.55f), 255, 255, 255) : Color.argb(alpha(0.35f), 0, 0, 0));
             line.setColor(Color.argb(alpha(0.9f), 255, 255, 255));
-            if (mobile) line.setColor(Color.argb(alpha(.9f), 223, 193, 139));
             if (kind[i] == STICK) drawStick(c, i);
             else if (kind[i] == DPAD) drawDpad(c, i);
             else if (mobile) {
-                if (artwork == null) artwork = new MobileArtwork(getContext());
                 artwork.draw(c, cx[i], cy[i], r[i], buttons[i], label[i], alpha(1), held);
             }
             else {
@@ -789,6 +792,10 @@ final class TouchControls extends View {
     private void drawStick(Canvas c, int i) {
         float sx = sticks[2 * stick[i]], sy = sticks[2 * stick[i] + 1];
         boolean held = sx != 0 || sy != 0;
+        if (mobile) {
+            artwork.stick(c, cx[i], cy[i], r[i], sx, sy, alpha(1));
+            return;
+        }
         fill.setColor(Color.argb(alpha(0.25f), 0, 0, 0));
         c.drawCircle(cx[i], cy[i], r[i], fill);
         c.drawCircle(cx[i], cy[i], r[i], line);
@@ -798,17 +805,22 @@ final class TouchControls extends View {
         c.drawCircle(kx, ky, r[i] * 0.45f, line);
     }
 
+    private static final long[] DIRECTIONS = {UP, RIGHT, DOWN, LEFT};
+
     private void drawDpad(Canvas c, int i) {
-        float x = cx[i], y = cy[i], rr = r[i], w = rr * (mobile ? .205f : .36f);
+        float x = cx[i], y = cy[i], rr = r[i], w = rr * .36f;
+        if (mobile) {
+            artwork.dpad(c, x, y, rr, alpha(1), pressed[i], DIRECTIONS);
+            return;
+        }
         fill.setColor(Color.argb(alpha(0.25f), 0, 0, 0));
         c.drawCircle(x, y, rr, fill);
         c.drawCircle(x, y, rr, line);
-        long[] dirs = {UP, RIGHT, DOWN, LEFT};
         for (int k = 0; k < 4; k++) {
-            boolean held = (pressed[i] & dirs[k]) != 0;
+            boolean held = (pressed[i] & DIRECTIONS[k]) != 0;
             path.reset();
             // a triangle pointing away from the centre, rotated a quarter turn per direction
-            float base = rr * (mobile ? .48f : .38f);
+            float base = rr * .38f;
             float[] pts = {0, -rr * 0.82f, w, -base, -w, -base};
             for (int j = 0; j < 6; j += 2) {
                 float px = pts[j], py = pts[j + 1];
@@ -817,7 +829,6 @@ final class TouchControls extends View {
             }
             path.close();
             fill.setColor(held ? Color.argb(alpha(0.9f), 255, 255, 255) : Color.argb(alpha(0.35f), 255, 255, 255));
-            if (mobile) fill.setColor(Color.argb(alpha(held ? 1 : .85f), 255, 225, 169));
             c.drawPath(path, fill);
         }
     }
