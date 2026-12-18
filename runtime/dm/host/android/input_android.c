@@ -216,7 +216,8 @@ void nxhost_input_deadzone(float dz) { pthread_mutex_lock(&g_mu); g_dz = dz < 0 
 
 void nxhost_input_touch(int action, int id, float x, float y) {
     pthread_mutex_lock(&g_mu); touch_once();
-    if (g_held) { pthread_mutex_unlock(&g_mu); return; }
+    if (g_held && action != AM_LOOK_CONFIG) { pthread_mutex_unlock(&g_mu); return; }
+    g_touch.event_ns = now_ns();
     int r = nxin_touch_event(&g_touch, action, id, x, y);
     if (r & 1) publish_touch_pad();
     if (r & 2) publish_fingers();

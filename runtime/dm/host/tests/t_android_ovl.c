@@ -21,13 +21,14 @@ static void to_image(int pre, int ew, int eh, double X, double Y, double *ix, do
 int main(void) {
     const int pres[4] = {1, VKO_ROT90, VKO_ROT180, VKO_ROT270};
     const int ew = 2400, eh = 1080, bw = 130, bh = 210, tw = 192, th = 320, ty = 64;
-    for (int pi = 0; pi < 4; pi++) for (int corner = 0; corner < 4; corner++) {
+    for (int pi = 0; pi < 4; pi++) for (int corner = 0; corner <= VKO_TOP_CENTER; corner++) {
         int pre = pres[pi], quarter = pre == VKO_ROT90 || pre == VKO_ROT270, W = quarter ? eh : ew, H = quarter ? ew : eh;
         vko_draw o;
         CHECK(vko_place(pre, W, H, ew, eh, corner, bw, bh, tw, th, ty, &o), "pre %d corner %d: a block", pre, corner);
         CHECK(o.x >= 0 && o.y >= 0 && o.x + o.w <= W && o.y + o.h <= H, "pre %d corner %d: viewport %d,%d %dx%d inside the %dx%d image", pre, corner, o.x, o.y, o.w, o.h, W, H);
         CHECK(o.w * o.h == bw * bh, "pre %d corner %d: the viewport is the block turned", pre, corner);
-        int dx = corner & 1 ? ew - bw : 0, dy = corner & 2 ? eh - bh : 0;
+        int dx = corner == VKO_TOP_CENTER ? (ew - bw) / 2 : (corner & 1 ? ew - bw : 0);
+        int dy = corner & 2 ? eh - bh : 0;
         const int pts[5][2] = {{0, 0}, {bw - 1, 0}, {0, bh - 1}, {bw - 1, bh - 1}, {bw / 3, bh / 2}};
         for (int q = 0; q < 5; q++) {
             double X = dx + pts[q][0] + 0.5, Y = dy + pts[q][1] + 0.5, ix, iy;
@@ -45,6 +46,8 @@ int main(void) {
     CHECK(o.x == ew - bw && o.y == 0, "top right: %d,%d", o.x, o.y);
     vko_place(1, ew, eh, ew, eh, VKO_BOTTOM_LEFT, bw, bh, tw, th, 0, &o);
     CHECK(o.x == 0 && o.y == eh - bh, "bottom left: %d,%d", o.x, o.y);
+    vko_place(1, 2401, eh, 2401, eh, VKO_TOP_CENTER, bw, bh, tw, th, 0, &o);
+    CHECK(o.x == 1135 && o.y == 0, "top centre with odd margin: %d,%d", o.x, o.y);
     // a block wider or taller than the display is cut to it; empty blocks draw nothing
     CHECK(vko_place(1, 100, 50, 100, 50, VKO_TOP_RIGHT, 300, 80, 320, 96, 0, &o) && o.x == 0 && o.w == 100 && o.h == 50, "cut to the display: %d %dx%d", o.x, o.w, o.h);
     CHECK(fabs(o.pc[0] - 100.0 / 320) < 1e-6 && fabs(o.pc[3] - 50.0 / 96) < 1e-6, "cut: the texture's part");

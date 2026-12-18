@@ -17,6 +17,8 @@ enum {
     AA_LTRIGGER = 17, AA_RTRIGGER = 18, AA_GAS = 22, AA_BRAKE = 23,
 };
 enum { AM_DOWN = 0, AM_UP = 1, AM_MOVE = 2, AM_CANCEL = 3, AM_POINTER_DOWN = 5, AM_POINTER_UP = 6 };   // MotionEvent actions (masked)
+// Mobile preset: LOOK_CONFIG carries sensitivity in x.
+enum { AM_LOOK_DOWN = 100, AM_LOOK_IDLE = 101, AM_LOOK_CONFIG = 102 };
 
 // ---------- Gamepads ----------
 // Face buttons: Android names them by position as on an Xbox pad (BUTTON_A bottom, B right, X left, Y top), the Switch's layout is right A, bottom B, top X, left Y,
@@ -63,6 +65,8 @@ typedef struct {
     float sw, sh;                   // screen size in pixels (aspect for hit tests; any unit)
     float gx, gy, gw, gh;           // the game's picture inside the screen, normalized
     nxin_pointer p[16]; int np;
+    uint64_t event_ns, look_ns;
+    float look_gain;
     uint64_t pressed[NXT_MAX];      // what each control holds now (buttons), for the launcher's drawing
     float sx[2], sy[2];             // stick deflection, -1..1, y up
 } nxin_touch;

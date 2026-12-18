@@ -251,6 +251,13 @@
     <string name="settings_select_a_user">Select a user</string>
     <string name="settings_show">Show</string>
     <string name="settings_show_hide_button">Show / hide button</string>
+    <string name="touch_preset">Touch layout</string>
+    <string-array name="touch_presets">
+        <item>Classic</item>
+        <item>Mobile</item>
+    </string-array>
+    <string name="touch_mobile_hint">Swipe anywhere outside the controls to look around. For faster turns, adjust Camera Speed in Camera Options.</string>
+    <string name="touch_look_speed">Camera swipe sensitivity: %1$d%%</string>
     <string name="settings_showing_the_rows_made_for">Showing the rows made for testing: Advanced resolution, Upscaler and Dynamic resolution</string>
     <string name="settings_starting">Starting…</string>
     <string name="settings_storage">Storage</string>

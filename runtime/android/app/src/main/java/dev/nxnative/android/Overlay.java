@@ -33,12 +33,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The overlay's top-right text over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
+ * The overlay's bottom-left text over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
  * time (nxhost_fps), the throttle dot, the GPU's time a frame (nxhost_fps), the CPU clock caps, the battery and the memory (MemText: the game process's VmRSS and
  * the phone's RAM in use, read every 2 s on a thread of its own). The text is drawn into a bitmap when it changes and handed to the host, whose present draws it into
  * the game's own images (Block, nxhost_overlay_set): Android views over the SurfaceView made the app's window draw a new buffer on the GPU at every change and the
  * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. Each item has its own
- * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top left is one of them too (GameActivity), on by default
+ * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top centre is one of them too (GameActivity), on by default
  * like the rest, so screenshots and recordings name their build; the log's first line names it either way.
  *
  * <p>The throttle dot, worst of three readings:
@@ -187,22 +187,23 @@ final class Overlay {
         return lv;
     }
 
-    private static void line(SpannableStringBuilder s, String t) { s.append(s.length() > 0 ? "\n" : "").append(t); }
+    private static void item(SpannableStringBuilder s, String t) { if (s.length() > 0) s.append("  \u00b7  "); s.append(t); }
 
-    /** "CPU 2.7/3.6" and a line per further cluster ("3.1/4.6 GHz"): cap / top clock in GHz, main cluster first */
+    /** "CPU 2.7/3.6" and subsequent clusters ("3.1/4.6 GHz"): cap / top clock in GHz, main cluster first */
     private void caps(SpannableStringBuilder s) {
         int n = 0;
         for (Cluster k : clusters) {
             if (k.capKHz <= 0) continue;
-            line(s, (n++ == 0 ? "CPU " : "") + String.format(Locale.ROOT, "%.1f/%.1f", k.capKHz / 1e6, k.maxKHz / 1e6));
+            if (n++ == 0) item(s, "CPU "); else s.append("  ");
+            s.append(String.format(Locale.ROOT, "%.1f/%.1f", k.capKHz / 1e6, k.maxKHz / 1e6));
         }
-        if (n == 0) line(s, "CPU cap ?");
+        if (n == 0) item(s, "CPU cap ?");
         else s.append(" GHz");
     }
 
     private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
 
-    /** The text for the top-right view, or null when no item there is on */
+    /** The text for the bottom-left view, or null when no item there is on */
     CharSequence tick(String gpuLabel, String driverLabel) {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
@@ -229,28 +230,28 @@ final class Overlay {
             else if (rate[3] == 1 || rate[3] == 2) s.append(String.format(Locale.ROOT, "%.0f→%.0f fps", rate[0], rate[1]));
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
-        if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
+        if (fps && fresh) item(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
         if (fps && rate[3] != 0) {
             String engine = Lsfg.zero(ctx) ? "ZeroFG" : "LSFG";
-            if (rate[3] == 1) line(s, engine);
-            else if (rate[3] == 2) line(s, engine + " idle");
-            else if (rate[3] < 0) line(s, "no " + engine);
+            if (rate[3] == 1) item(s, engine);
+            else if (rate[3] == 2) item(s, engine + " idle");
+            else if (rate[3] < 0) item(s, "no " + engine);
         }
-        if (gpu && fresh && rate[5] >= 0) line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
+        if (gpu && fresh && rate[5] >= 0) item(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         if (cpu) caps(s);
         if (bat && batLevel >= 0)
-            line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
-        if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
-            line(s, MemText.app(rss));
-            line(s, MemText.system(memTotal, memAvail));
+            item(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
+        if (mem && memTotal > 0) {   // two readings: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
+            item(s, MemText.app(rss));
+            item(s, MemText.system(memTotal, memAvail));
             if (memLow) {
                 s.append(" low");
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        if (gpuName) line(s, gpuLabel);
-        if (driver) line(s, driverLabel);
-        return s;   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
+        if (gpuName) item(s, gpuLabel);
+        if (driver) item(s, driverLabel);
+        return s;   // every item at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
     }
 
     /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */
@@ -263,7 +264,7 @@ final class Overlay {
     }
 
     /**
-     * One block of the overlay (slot 0 the build tag top left, 1 the items top right) for the host's present, which draws it into each game image in its corner
+     * One block of the overlay (slot 0 the build tag top centre, 1 the items bottom left) for the host's present, which draws it into each game image at its assigned position
      * (nxhost_overlay_set): drawn with a TextView styled as the on-screen one but never attached, into a bitmap kept for the next time, and handed over only when the text
      * changed. Nothing is drawn while the present does not take it (Native.overlayState() -1: DM_VK_OVERLAY=0, a failure, a host without it); the views show it then.
      */
@@ -275,14 +276,22 @@ final class Overlay {
         private ByteBuffer px;
         private String key;
         private boolean sent;
-        private int inL, inT, inR;   // transparent margin round the text (OverlayInset): the host draws the bitmap flush in its corner, so this keeps the text clear of a rounded one
+        private int inL, inT, inB;   // transparent margin round the text (OverlayInset): the host draws the bitmap flush at its assigned position, so this keeps the text clear of a rounded one
 
         /** The margin (px) from the window's rounded corners and cutout (GameActivity.insetOverlay); the block is drawn again at the next host() when it changed */
-        void inset(int left, int top, int right) {
-            if (left == inL && top == inT && right == inR) return;
-            inL = left; inT = top; inR = right;
+        void inset(int left, int top, int bottom) {
+            if (left == inL && top == inT && bottom == inB) return;
+            inL = left; inT = top; inB = bottom;
             sent = false;
         }
+
+        void maxWidth(int width) {
+            if (view.getMaxWidth() == width) return;
+            view.setMaxWidth(width);
+            sent = false;
+        }
+
+        int textHeight() { return view.getMeasuredHeight(); }
 
         Block(int slot, TextView view) {
             this.slot = slot; this.view = view;
@@ -311,7 +320,7 @@ final class Overlay {
             int w = view.getMeasuredWidth(), h = view.getMeasuredHeight();
             if (w <= 0 || h <= 0) return Native.overlaySet(slot, null, 0, 0, 0);
             view.layout(0, 0, w, h);
-            int bw = w + inL + inR, bh = h + inT;   // the margin is empty pixels at the block's top and its side(s)
+            int bw = w + inL, bh = h + inT + inB;
             if (bm == null || bm.getWidth() < bw || bm.getHeight() < bh) {   // a little larger than asked, so a block a few pixels wider does not need a new one
                 bm = Bitmap.createBitmap(Math.max(bw + 32, bm != null ? bm.getWidth() : 0), Math.max(bh + 16, bm != null ? bm.getHeight() : 0), Bitmap.Config.ARGB_8888);
                 canvas = new Canvas(bm);

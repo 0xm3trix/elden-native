@@ -54,7 +54,7 @@ static void t_pad(void) {
         CHECK(nxin_pad_axes(&q, ax + 2, v2, 2) && q.rx == 0.3f && q.ry == 0.4f, "RX / RY alone: %f %f", q.rx, q.ry);
         int bad[1] = {40}; CHECK(!nxin_pad_axes(&q, bad, v, 1), "no used axis");
     }
-    CHECK(nxin_pad_axis(&p, AA_X, 0.0f / 0.0f) && p.lx == 0, "NaN reads 0");
+    CHECK(nxin_pad_axis(&p, AA_X, NAN) && p.lx == 0, "NaN reads 0");
 }
 static int ctl(const nxin_touch *t, uint64_t b) { for (int i = 0; i < t->n; i++) if (t->c[i].kind == NXT_BUTTON && t->c[i].buttons == b) return i; return -1; }
 static int stick(const nxin_touch *t, int s) { for (int i = 0; i < t->n; i++) if (t->c[i].kind == NXT_STICK && t->c[i].stick == s) return i; return -1; }
@@ -114,6 +114,56 @@ static void t_touch(void) {
     nxin_touch_event(&t, AM_UP, 5, 0, 0);
 }
 // The launcher's own layout: its controls drive the pad, a stick click is a button, a held touch is let go when the layout changes, n <= 0 brings the default back
+static void t_mobile(void) {
+    nxin_touch t; nxin_touch_init(&t);
+    nxin_finger fingers[16];
+    nxhost_touch_control controls[] = {
+        {NXT_STICK, 0, 0, .15f, .7f, .1f, ""},
+        {NXT_BUTTON, DM_BTN_R, 0, .9f, .7f, .1f, "R"}
+    };
+    nxin_touch_set_layout(&t, controls, 2, NULL);
+    CHECK(nxin_touch_event(&t, AM_DOWN, 1, .6f, .5f) == 2, "Classic keeps touchscreen routing");
+    nxin_touch_event(&t, AM_UP, 1, .6f, .5f);
+    nxin_touch_event(&t, AM_LOOK_DOWN, 4, .05f, .2f);
+    t.event_ns += 16000000;
+    nxin_touch_event(&t, AM_MOVE, 4, .1f, .2f);
+    CHECK(t.sx[1] > 0, "full width accepts free space on the far left");
+    nxin_touch_event(&t, AM_POINTER_UP, 4, .1f, .2f);
+    nxin_touch_event(&t, AM_LOOK_DOWN, 2, .15f, .64f);
+    nxin_touch_event(&t, AM_LOOK_DOWN, 3, .9f, .7f);
+    nxin_touch_event(&t, AM_LOOK_DOWN, 4, .6f, .5f);
+    CHECK(nxin_touch_fingers(&t, fingers, 16) == 0 && !t.sx[1] && !t.sy[1], "no phantom touch or tilt on tap");
+    t.event_ns += 16000000;
+    nxin_touch_event(&t, AM_MOVE, 4, .64f, .46f);
+    CHECK(t.sx[1] > 0 && t.sy[1] > 0 && t.sy[0] > 0 && t.pressed[1] == DM_BTN_R, "move, attack and look up-right");
+    nxin_touch_event(&t, AM_LOOK_IDLE, 0, 0, 0);
+    CHECK(!t.sx[1] && !t.sy[1] && t.sy[0] > 0 && t.pressed[1], "rest stops only camera");
+    nxin_touch_event(&t, AM_POINTER_UP, 3, .9f, .7f);
+    t.event_ns += 16000000;
+    nxin_touch_event(&t, AM_MOVE, 4, .9f, .7f);
+    CHECK(t.sx[1] > 0 && t.sy[1] < 0 && !t.pressed[1], "swiping over attack never presses it");
+    nxin_touch_event(&t, AM_CANCEL, 0, 0, 0);
+    CHECK(!t.np && !t.sx[1] && !t.sy[1] && !t.sy[0], "cancel releases both sticks");
+    float slow = 0;
+    const float gains[] = { .5f, 1.f, 2.5f, 5.f };
+    for (int i = 0; i < 4; i++) {
+        nxin_touch_event(&t, AM_LOOK_CONFIG, 0, gains[i], 0);
+        nxin_touch_event(&t, AM_LOOK_DOWN, 4, .6f, .5f);
+        t.event_ns += 16000000;
+        nxin_touch_event(&t, AM_MOVE, 4, .6015f, .5f);
+        if (i == 3) CHECK(t.sx[1] == slow, "saved values above 250 percent use the same tilt as 250 percent");
+        else CHECK(t.sx[1] > slow, "higher swipe sensitivity increases tilt");
+        slow = t.sx[1];
+        t.event_ns += 16000000;
+        nxin_touch_event(&t, AM_MOVE, 4, .65f, .5f);
+        CHECK(fabsf(t.sx[1] - (slow + (1.f - slow) * 16.f / 28.f)) < .0001f, "quick swipes retain 12 ms smoothing");
+        int flags = i == 3 ? nxin_touch_set_layout(&t, NULL, 0, NULL) : nxin_touch_event(&t, AM_UP, 4, .65f, .5f);
+        CHECK(flags == 1 && !t.sx[1] && !t.np, "lift or preset switch releases camera");
+    }
+    t.enabled = 0;
+    CHECK(nxin_touch_event(&t, AM_LOOK_DOWN, 1, .6f, .5f) == 2, "disabled controls pass touches through");
+}
+
 static void t_layout(void) {
     nxin_touch t; nxin_touch_init(&t); uint64_t b; int32_t lx, ly, rx, ry; int kept = -1;
     CHECK(nxin_touch_event(&t, AM_DOWN, 1, t.c[ctl(&t, DM_BTN_A)].x, t.c[ctl(&t, DM_BTN_A)].y) == 1, "A held on the default layout");
@@ -189,7 +239,7 @@ static void t_fit(void) {
 }
 int main(void) {
     t_map(); t_fit();
-    t_keys(); t_pad(); t_touch(); t_layout(); t_motion(); t_shake();
+    t_keys(); t_pad(); t_touch(); t_mobile(); t_layout(); t_motion(); t_shake();
     if (fails) { printf("t_android_input: %d failures\n", fails); return 1; }
     printf("t_android_input: ok\n");
     return 0;

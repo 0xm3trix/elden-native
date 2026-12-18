@@ -779,6 +779,16 @@ public final class MainActivity extends Activity {
                 .setNegativeButton(Tx.s(R.string.common_cancel), null).show());
         touch.value(touchLabel(TouchControls.mode(this)));
         ctl.addView(touch.view);
+        Ui.Setting layout = new Ui.Setting(this, R.drawable.ic_gamepad, Tx.s(R.string.touch_preset), null).chevron(this);
+        String[] presets = Tx.arr(R.array.touch_presets);
+        layout.value(presets[TouchControls.mobile(this) ? 1 : 0]);
+        layout.view.setOnClickListener(v -> new PadFocus.Builder(this).setTitle(Tx.s(R.string.touch_preset))
+                .setSingleChoiceItems(presets, TouchControls.mobile(this) ? 1 : 0, (dialog, which) -> {
+                    TouchControls.mobile(this, which == 1);
+                    layout.value(presets[which]);
+                    dialog.dismiss();
+                }).setNegativeButton(Tx.s(R.string.common_cancel), null).show());
+        ctl.addView(layout.view);
         ctl.addView(new Ui.Setting(this, R.drawable.er_button, Tx.s(R.string.settings_show_hide_button), null).toggle(this, TouchControls.toggleButton(this), (b, on) -> TouchControls.toggleButton(this, on))
                 .value(Tx.s(R.string.settings_the_small_button_at_the)).view);
         // How a controller opens the in-game panel (PadPanel); the panel opens by touch with a swipe in from the right edge or Back

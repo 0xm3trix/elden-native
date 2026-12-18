@@ -1,6 +1,5 @@
 package dev.nxnative.android;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -14,9 +13,8 @@ import android.view.View;
 /**
  * The main screen's background: the gold sword emblem tiled in a diagonal grid, faint, drifting slowly. A tap on one pops it
  * ({@link #popAt}; the geometry is BananaGrid): it bursts into flecks and comes back 5 s later.
- * The drift wraps by whole grid periods, so it is seamless. It animates only between {@link #setRunning} true and false (the
- * activity's onResume / onPause, so never while a game runs over it) and only while the system's animations are on; otherwise
- * it is a still picture. One sword bitmap is drawn per tile: no allocation per frame.
+ * The drift wraps by whole grid periods. Like the launch artwork, the swords use their own clock.
+ * The activity pauses it while a game runs. One sword bitmap is drawn per tile with no allocation per frame.
  */
 public final class BananaBackgroundView extends View implements Choreographer.FrameCallback {
     private static final long POP_MS = 260, RESPAWN_MS = 5000, GROW_MS = 380;   // a popped sword bursts, stays away 5 s, then grows back
@@ -62,7 +60,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         invalidate();
     }
 
-    /** Animates while true and the system's animations are on (Settings: remove animations / animator duration scale 0 = still). */
+    /** Called from the activity's onResume and onPause. */
     public void setRunning(boolean on) {
         wanted = on;
         update();
@@ -79,7 +77,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         invalidate();
     }
 
-    private boolean running() { return !title && mode == 0 && wanted && attached && ValueAnimator.areAnimatorsEnabled(); }
+    private boolean running() { return !title && mode == 0 && wanted && attached; }
 
     private void update() {
         boolean running = running();
@@ -158,7 +156,7 @@ public final class BananaBackgroundView extends View implements Choreographer.Fr
         float scale = 1f, alpha = 1f, burst = -1f;
         if (at != null) {
             long age = now - at;
-            boolean anim = ValueAnimator.areAnimatorsEnabled();
+            boolean anim = running();
             if (age < POP_MS && anim) {   // burst: swells out of its shape while fading, flecks fly out
                 float t = age / (float) POP_MS, e = 1f - (1f - t) * (1f - t);
                 scale = 1f + 0.45f * e;

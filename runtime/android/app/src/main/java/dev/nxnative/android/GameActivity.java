@@ -59,7 +59,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static final int KEEP_LOGS = 10;
 
     private TextView overlay;
-    private TextView tag, fps;   // the build tag (top left) and the frame rate with the other items (top right, Overlay) as views over the game, shown only while the host's present does not draw them (fpsTick)
+    private TextView tag, fps;   // the build tag (top centre) and the frame rate with the other items (bottom left, Overlay) as views over the game, shown only while the host's present does not draw them (fpsTick)
     private Overlay stats;
     private Overlay.Block tagBlock, fpsBlock;   // the build tag and the items as pixels for the host's present (fpsTick)
     private String gpuLabel, driverLabel;
@@ -125,31 +125,31 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         SurfaceView surface = new SurfaceView(this);
         surface.getHolder().addCallback(this);
         root.addView(surface);
-        // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
+        // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag above
         overlay = overlayText(Gravity.BOTTOM | Gravity.START, 1f);
         root.addView(overlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START));
         // The on-screen controls take every touch and pass it to the host, which tells controls from touchscreen fingers
         controls = new TouchControls(this, Native.hasInput());
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, flush in the top-left corner
-        tag = overlayText(Gravity.TOP | Gravity.START, 1f);
+        // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, centred at the top
+        tag = overlayText(Gravity.TOP | Gravity.CENTER_HORIZONTAL, 1f);
         tag.setText(getString(R.string.settings_banana_native_version, BuildConfig.VERSION_NAME));
         tag.setTypeface(Typeface.DEFAULT_BOLD);
         tag.setVisibility(overlayOn() && Prefs.overlayItem(this, "tag") ? View.VISIBLE : View.GONE);
-        root.addView(tag, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
+        root.addView(tag, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
         // The log block may grow at most up to the tag's bottom edge (its top margin), so a long log never runs under the tag
         tag.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) overlay.getLayoutParams();
             int top = b + ((FrameLayout.LayoutParams) tag.getLayoutParams()).topMargin;
             if (lp.topMargin != top) { lp.topMargin = top; overlay.post(overlay::requestLayout); }
         });
-        fps = overlayText(Gravity.TOP | Gravity.END, 0.85f);
-        root.addView(fps, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
+        fps = overlayText(Gravity.BOTTOM | Gravity.LEFT, 0.85f);
+        root.addView(fps, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT));
         // The same two blocks for the host's present, which draws them into the game's images (Overlay.Block): the views show only when it does not
-        TextView tagPic = overlayText(Gravity.TOP | Gravity.START, 1f);
+        TextView tagPic = overlayText(Gravity.TOP | Gravity.CENTER_HORIZONTAL, 1f);
         tagPic.setTypeface(Typeface.DEFAULT_BOLD);
         tagBlock = new Overlay.Block(0, tagPic);
-        fpsBlock = new Overlay.Block(1, overlayText(Gravity.TOP | Gravity.END, 0.85f));
+        fpsBlock = new Overlay.Block(1, overlayText(Gravity.BOTTOM | Gravity.LEFT, 0.85f));
         stats = new Overlay(this);
         panel = new SidePanel(this, new SidePanel.Rows() {
             @Override public void controls(LinearLayout box) { controls.controlRows(GameActivity.this, box); }
@@ -241,25 +241,32 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * (OverlayInset). The views get it as margins, the blocks the host draws as transparent margin in their bitmaps (Overlay.Block.inset)
      */
     private void insetOverlay(android.view.WindowInsets in) {
-        android.view.RoundedCorner tl = in.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT), tr = in.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_RIGHT),
-                bl = in.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT);
+        android.view.RoundedCorner bl = in.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT);
         android.view.DisplayCutout cut = in.getDisplayCutout();
-        int cl = cut == null ? 0 : cut.getSafeInsetLeft(), ct = cut == null ? 0 : cut.getSafeInsetTop(), cr = cut == null ? 0 : cut.getSafeInsetRight();
-        int[] a = OverlayInset.topLeft(tl == null ? 0 : tl.getRadius(), cl, ct), b = OverlayInset.topRight(tr == null ? 0 : tr.getRadius(), cr, ct);
-        tagBlock.inset(a[0], a[1], 0);
-        fpsBlock.inset(0, b[1], b[0]);
-        margins(tag, a[0], a[1], 0);
-        margins(fps, 0, b[1], b[0]);
-        int[] c = OverlayInset.topLeft(bl == null ? 0 : bl.getRadius(), cl, 0);   // the log block, bottom left: sideways by the corner, up by the same as a top one down
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) overlay.getLayoutParams();
-        if (lp.leftMargin != c[0] || lp.bottomMargin != c[1]) { lp.leftMargin = c[0]; lp.bottomMargin = c[1]; overlay.requestLayout(); }
+        int ct = cut == null ? 0 : cut.getSafeInsetTop();
+        // Mirror the top-left corner clearance vertically for the stats strip.
+        int[] edge = OverlayInset.topLeft(bl == null ? 0 : bl.getRadius(),
+                cut == null ? 0 : cut.getSafeInsetLeft(), cut == null ? 0 : cut.getSafeInsetBottom());
+        tagBlock.inset(0, ct, 0);
+        fpsBlock.inset(edge[0], 0, edge[1]);
+        margins(tag, 0, ct, 0);
+        margins(fps, edge[0], 0, edge[1]);
+        positionLog();
     }
-    private static void margins(View v, int l, int t, int r) {
+
+    private static void margins(View v, int left, int top, int bottom) {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-        if (lp.leftMargin == l && lp.topMargin == t && lp.rightMargin == r) return;
-        lp.leftMargin = l; lp.topMargin = t; lp.rightMargin = r;
+        if (lp.leftMargin == left && lp.topMargin == top && lp.bottomMargin == bottom) return;
+        lp.leftMargin = left; lp.topMargin = top; lp.bottomMargin = bottom;
         v.requestLayout();
     }
+
+    private void positionLog() {
+        FrameLayout.LayoutParams stats = (FrameLayout.LayoutParams) fps.getLayoutParams();
+        int top = ((FrameLayout.LayoutParams) overlay.getLayoutParams()).topMargin;
+        margins(overlay, stats.leftMargin, top, stats.bottomMargin + statsHeight);
+    }
+    private int statsHeight;
 
     private boolean overlayOn() { return !clean && (overlayEnv != null ? overlayEnv : Prefs.overlay(this)); }
 
@@ -395,20 +402,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * The overlay, twice a second: top right the frame rate and the other items that are on (Overlay), top left the build tag; nothing is read while it is off. Both go to
+     * The overlay, twice a second: bottom left the frame rate and the other items that are on (Overlay), top centre the build tag; nothing is read while it is off. Both go to
      * the host's present, which draws them into the game's images (Overlay.Block, redrawn only when the text changed), so the window over the SurfaceView stays still; the
-     * views show them only while the present does not (not yet drawn, DM_VK_OVERLAY=0, a failure), the top-right one set again only when its text changed
+     * views show them only while the present does not (not yet drawn, DM_VK_OVERLAY=0, a failure), the bottom-left one set again only when its text changed
      */
     private void fpsTick() {
         if (stopped || paused) { ui.postDelayed(this::fpsTick, 2000); return; }   // nothing to show: no readings (thermal, battery, the host's counters) while suspended
         boolean on = overlayOn();
         CharSequence t = on ? stats.tick(gpuLabel, driverLabel) : null, g = on && Prefs.overlayItem(this, "tag") ? tag.getText() : null;
+        int left = ((FrameLayout.LayoutParams) fps.getLayoutParams()).leftMargin;
+        int width = fps.getRootView().getWidth();
+        if (width > left) fpsBlock.maxWidth(Math.min(width, 4096) - left);
         boolean host = tagBlock.host(g) & fpsBlock.host(t);   // both every time: a block that is off empties its corner
         fps.setVisibility(!host && t != null ? View.VISIBLE : View.GONE);
         tag.setVisibility(!host && g != null ? View.VISIBLE : View.GONE);
         if (!host && t != null) {
             String k = Overlay.key(t);
             if (!k.equals(fpsShown)) { fps.setText(t); fpsShown = k; }   // the same text again would lay the window out again for nothing
+        }
+        int height = t == null ? 0 : host ? fpsBlock.textHeight() : fps.getHeight();
+        if (height != statsHeight) {
+            statsHeight = height;
+            positionLog();
         }
         ui.postDelayed(this::fpsTick, 500);
     }

@@ -43,11 +43,20 @@ final class TouchControls extends View {
     private SharedPreferences prefs() { return Prefs.open(getContext(), "touch_controls"); }   // read again when the other process wrote it (Prefs.open)
     private boolean available;     // the host takes a layout (nxhost_touch_controls_set): the controls can be drawn
     private boolean shown = true, gamepad;
-    private boolean button = true;   // the show / hide button is there (toggleButton): without it the controls are never hidden by it
+    private boolean button;   // the show / hide button is there (toggleButton): without it the controls are never hidden by it
     private boolean clean;         // the clean picture: nothing drawn, every touch is the game's
     private int mode = MODE_AUTO;   // the "On-screen controls" setting (setMode)
     private float opacity, scale;
     private boolean haptics;
+    private boolean mobile;
+    private int sensitivity;
+    private MobileArtwork artwork;
+    // Private actions shared with input_map.h. Hit testing stays with the native controls.
+    private static final int LOOK_DOWN = 100, LOOK_IDLE = 101, LOOK_CONFIG = 102;
+    private final Runnable stopLook = () -> {
+        Native.touch(LOOK_IDLE, 0, 0, 0);
+        poll();
+    };
 
     // The layout in pixels, as the host has it
     private int n;
@@ -63,7 +72,7 @@ final class TouchControls extends View {
     // The user's layout, one per screen shape (prof: the view's size in steps of 40 units, so a foldable's two screens keep one each): each group (the left stick with L3,
     // the D-pad, the face buttons, the right stick with R3, the left and the right shoulders with − / +) moved by (gdx, gdy) units and scaled by gsc around its centre,
     // and where the picture sits in the free space (placeX, placeY: 0 left / top, 0.5 centred, 1 right / bottom; nxhost_picture_place)
-    private static final int GROUPS = 6;
+    private static final int GROUPS = 14; // Mobile has one group per control, Classic uses the first six.
     private static final String[] GROUP_NAME = {"left stick", "D-pad", "A B X Y", "right stick", "ZL L −", "ZR R +"};
     private String prof;
     private final float[] gdx = new float[GROUPS], gdy = new float[GROUPS], gsc = new float[GROUPS];
@@ -103,8 +112,9 @@ final class TouchControls extends View {
     TouchControls(Context c, boolean input) {
         super(c);
         this.input = input;
-        opacity = prefs().getFloat("opacity", 0.6f);
-        scale = prefs().getFloat("scale", 1f);
+        mobile = mobile(c);
+        readStyle();
+        sensitivity = Math.max(25, Math.min(250, prefs().getInt("look_speed", 100)));
         haptics = prefs().getBoolean("haptics", true);
         shown = prefs().getBoolean("shown", true);
         line.setStyle(Paint.Style.STROKE);
@@ -154,7 +164,14 @@ final class TouchControls extends View {
         e.commit();
     }
     /** Settings › Show / hide button: the small button at the top centre that shows or hides the controls (on by default), for every game */
-    static boolean toggleButton(Context c) { return Prefs.open(c, "touch_controls").getBoolean("button", true); }
+    static boolean toggleButton(Context c) { return Prefs.open(c, "touch_controls").getBoolean("button", false); }
+    static boolean mobile(Context c) { return Prefs.open(c, "touch_controls").getBoolean("mobile", false); }
+    static void mobile(Context c, boolean on) { Prefs.open(c, "touch_controls").edit().putBoolean("mobile", on).commit(); }
+    private String styleKey(String name) { return mobile ? "mobile_" + name : name; }
+    private void readStyle() {
+        opacity = prefs().getFloat(styleKey("opacity"), mobile ? .9f : .6f);
+        scale = prefs().getFloat(styleKey("scale"), 1f);
+    }
     static void toggleButton(Context c, boolean on) { Prefs.open(c, "touch_controls").edit().putBoolean("button", on).commit(); }
     /** The in-game panel's switch: kept, and applied at once */
     void setToggleButton(boolean on) {
@@ -178,6 +195,7 @@ final class TouchControls extends View {
     }
 
     private void apply() {
+        if (!active() || editing) removeCallbacks(stopLook);
         if (input) Native.touchControlsEnable(active() && !editing);   // off: every touch in the picture is the game's touchscreen
         Arrays.fill(pressed, 0); Arrays.fill(prev, 0); Arrays.fill(sticks, 0);
         invalidate();
@@ -216,7 +234,7 @@ final class TouchControls extends View {
     private void layout(int w, int h) {
         if (w <= 0 || h <= 0) return;
         float dp = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1, getResources().getDisplayMetrics()), u = unit();
-        String key = Math.round(w / u / 40) + "x" + Math.round(h / u / 40);
+        String key = styleKey(Math.round(w / u / 40) + "x" + Math.round(h / u / 40));
         if (!key.equals(prof)) { prof = key; load(); }   // a new screen shape (a fold, an unfold): its own layout
         float[] p = PictureFit.rect(w, h, placeX, placeY, stretch, pictureSize, aspect);
         picX = p[0]; picY = p[1]; picW = p[2]; picH = p[3];
@@ -226,9 +244,71 @@ final class TouchControls extends View {
         // The controls take a band along the bottom no taller than a phone held in landscape (380 units, 2.8 inches): on a taller screen (a foldable's inner screen,
         // a tablet) they stay where the thumbs are, in the bottom corners, instead of spreading over its height
         float y0 = Math.max(0, h - 380 * d), bh = h - y0;
+        n = 0;
+        if (mobile) {
+            mobileLayout(w, h, u);
+            configureLook();
+        } else classicLayout(w, h, d, m, y0, bh);
+        groups(w, h, u);
+        sendLayout(w, h, dp, u, m, y0);
+    }
+
+    private void configureLook() {
+        if (input) Native.touch(LOOK_CONFIG, 0, sensitivity / 100f, 0);
+    }
+
+    // Right-hand arc measured from the right edge. Keep the joystick and actions
+    // within thumb reach on tall displays and allow enough room for the badges.
+    private void mobileLayout(int w, int h, float unit) {
+        float u = Math.min(Math.min(w / 405f, h / 360f), unit * 1.2f);
+        float bottom = h - 360 * u;
+        float size = u * scale;
+        add(STICK, 0, 0, SHAPE_ROUND, 72*u, h-94*u, 55*size, "");
+        add(DPAD, UP | DOWN | LEFT | RIGHT, 0, SHAPE_ROUND, 63*u, h-211*u, 39*size, "");
+        add(BUTTON, MINUS, 0, SHAPE_ROUND, 45*u, bottom+36*u, 25*size, "−");
+        add(BUTTON, PLUS, 0, SHAPE_ROUND, w-42*u, bottom+34*u, 23*size, "+");
+        add(BUTTON, X, 0, SHAPE_ROUND, w-133*u, bottom+48*u, 25*size, "X");
+        add(BUTTON, RS, 0, SHAPE_ROUND, w-42*u, h-268*u, 23*size, "R3");
+        add(BUTTON, ZR, 0, SHAPE_ROUND, w-58*u, h-207*u, 26*size, "ZR");
+        add(BUTTON, L, 0, SHAPE_ROUND, w-124*u, h-210*u, 25*size, "L");
+        add(BUTTON, ZL, 0, SHAPE_ROUND, w-184*u, h-185*u, 25*size, "ZL");
+        add(BUTTON, B, 0, SHAPE_ROUND, w-219*u, h-131*u, 25*size, "B");
+        add(BUTTON, A, 0, SHAPE_ROUND, w-212*u, h-70*u, 26*size, "A");
+        add(BUTTON, Y, 0, SHAPE_ROUND, w-155*u, h-39*u, 25*size, "Y");
+        add(BUTTON, LS, 0, SHAPE_ROUND, w-91*u, h-37*u, 24*size, "L3");
+        add(BUTTON, R, 0, SHAPE_ROUND, w-88*u, h-122*u, 53*size, "R");
+        // Larger global sizes need more than the original gaps in the arc.
+        // Separate defaults before applying the player's individual edits.
+        if (scale > 1f) spreadMobile(w, h, u);
+    }
+
+    private void spreadMobile(int w, int h, float u) {
+        for (int pass = 0; pass < 24; pass++) {
+            boolean moved = false;
+            for (int i = 0; i < n; i++) {
+                for (int j = i + 1; j < n; j++) {
+                    float dx = cx[j] - cx[i], dy = cy[j] - cy[i];
+                    float distance = (float) Math.hypot(dx, dy);
+                    float gap = r[i] + r[j] + 5*u - distance;
+                    if (gap < .5f || distance == 0) continue;
+                    float shift = gap / (2 * distance);
+                    cx[i] -= dx * shift; cy[i] -= dy * shift;
+                    cx[j] += dx * shift; cy[j] += dy * shift;
+                    moved = true;
+                }
+            }
+            for (int i = 0; i < n; i++) {
+                float inset = r[i] * 1.12f;
+                cx[i] = Math.max(inset, Math.min(w - inset, cx[i]));
+                cy[i] = Math.max(inset, Math.min(h - inset, cy[i]));
+            }
+            if (!moved) break;
+        }
+    }
+
+    private void classicLayout(int w, int h, float d, float m, float y0, float bh) {
         float bar = picX * w;   // the width of each letterbox bar
         float rStick = 60 * d, rRight = 54 * d, rPad = 50 * d, rFace = 25 * d, rSh = 25 * d, rSmall = 17 * d, rClick = 17 * d, off = 1.65f * rFace;
-        n = 0;
         // Shoulders in the band's top corners, ZL / ZR outside, L / R inside, minus / plus next to them
         float shY = y0 + m + 0.7f * rSh;
         add(BUTTON, ZL, 0, SHAPE_SHOULDER, m + rSh, shY, rSh, "ZL");
@@ -263,12 +343,14 @@ final class TouchControls extends View {
                     float move = (float) Math.sqrt(Math.max(0, need * need - dy * dy)) - Math.abs(dx);
                     cx[j] += cx[j] < w / 2f ? move : -move;
                 }
-        groups(w, h, u);
+    }
+
+    private void sendLayout(int w, int h, float dp, float u, float m, float y0) {
         java.util.List<String> keys = new java.util.ArrayList<>();
         for (int i = 0; i < n; i++) keys.add(controlKey(i));
         for (int i = 0; i < n; i++) hid[i] = hidden.contains(keys.get(i));
         if (!editing) hideFromLayout();   // the editor keeps them (dimmed) so a tap can show them again; play leaves them out of the picture and of the host's layout
-        tr = 10 * u; tx = w / 2f; ty = m + tr;   // small and faint (onDraw); its touch area is larger (onToggle)
+        tr = 10 * u; tx = w / 2f; ty = m + 2 * tr;   // small and faint (onDraw); its touch area is larger (onToggle)
         // The host's units: centres normalized to the view, radii in units of its height; a stick's grab ring is its own (input_map.c)
         float[] f = new float[n * 6];
         for (int i = 0; i < n; i++) {
@@ -292,7 +374,8 @@ final class TouchControls extends View {
         return KEY_NAMES[Long.numberOfTrailingZeros(buttons[i])];
     }
     private static final String[] KEY_NAMES = {"a", "b", "x", "y", "l3", "r3", "l", "r", "zl", "zr", "plus", "minus", "left", "up", "right", "down"};   // DM_BTN_* bit order
-    private static java.util.List<String> allKeys() {
+    private java.util.List<String> allKeys() {
+        if (mobile) return java.util.Arrays.asList("stick0", "dpad", "minus", "plus", "x", "r3", "zr", "l", "zl", "b", "a", "y", "l3", "r");
         return java.util.Arrays.asList("zl", "l", "zr", "r", "minus", "plus", "stick0", "dpad", "l3", "a", "b", "x", "y", "stick1", "r3");
     }
 
@@ -318,6 +401,7 @@ final class TouchControls extends View {
 
     // ---- The user's layout: groups moved and scaled, the picture placed, kept per screen shape ----
     private int groupOf(int i) {
+        if (mobile) return i;
         long b = buttons[i];
         if (kind[i] == STICK) return stick[i] == 0 ? 0 : 3;
         if (kind[i] == DPAD) return 1;
@@ -341,6 +425,9 @@ final class TouchControls extends View {
                 cx[i] = mx + (cx[i] - mx) * sc + gdx[g] * u; cy[i] = my + (cy[i] - my) * sc + gdy[g] * u; r[i] *= sc;
                 x0 = Math.min(x0, cx[i] - r[i]); y0 = Math.min(y0, cy[i] - r[i]); x1 = Math.max(x1, cx[i] + r[i]); y1 = Math.max(y1, cy[i] + r[i]);
             }
+            if (mobile && kind[g] == BUTTON) {
+                x1 += .13f * r[g]; y0 -= .13f * r[g]; // keep the top-right badge on screen
+            }
             float ox = x0 < 0 ? -x0 : x1 > w ? w - x1 : 0, oy = y0 < 0 ? -y0 : y1 > h ? h - y1 : 0;   // off the view: back inside
             if (ox != 0 || oy != 0) for (int i = 0; i < n; i++) if (groupOf(i) == g) { cx[i] += ox; cy[i] += oy; }
             gbox[g] = new RectF(x0 + ox, y0 + oy, x1 + ox, y1 + oy);
@@ -348,13 +435,14 @@ final class TouchControls extends View {
     }
 
     private boolean custom() {
-        for (int g = 0; g < GROUPS; g++) if (gdx[g] != 0 || gdy[g] != 0 || gsc[g] != 1) return true;
+        for (int g = 0; g < (mobile ? GROUPS : GROUP_NAME.length); g++)
+            if (gdx[g] != 0 || gdy[g] != 0 || gsc[g] != 1) return true;
         return placeX != 0.5f || placeY != defY() || !hidden.isEmpty();
     }
 
     private void load() {
         button = toggleButton(getContext());
-        for (int g = 0; g < GROUPS; g++) {
+        for (int g = 0; g < (mobile ? GROUPS : GROUP_NAME.length); g++) {
             String[] v = prefs().getString("group" + g + "@" + prof, "0 0 1").split(" ");
             try { gdx[g] = Float.parseFloat(v[0]); gdy[g] = Float.parseFloat(v[1]); gsc[g] = Float.parseFloat(v[2]); }
             catch (RuntimeException e) { gdx[g] = 0; gdy[g] = 0; gsc[g] = 1; }
@@ -366,7 +454,7 @@ final class TouchControls extends View {
 
     private void saveLayout() {
         SharedPreferences.Editor e = prefs().edit();
-        for (int g = 0; g < GROUPS; g++) e.putString("group" + g + "@" + prof, gdx[g] + " " + gdy[g] + " " + gsc[g]);
+        for (int g = 0; g < (mobile ? GROUPS : GROUP_NAME.length); g++) e.putString("group" + g + "@" + prof, gdx[g] + " " + gdy[g] + " " + gsc[g]);
         e.putString("hidden@" + prof, TouchHidden.encode(hidden));
         e.putString("picture@" + prof, placeX + " " + placeY).commit();   // commit: the game process may end right after (Stop)
     }
@@ -436,9 +524,9 @@ final class TouchControls extends View {
         switch (act) {
             case MotionEvent.ACTION_DOWN: {
                 for (int k = 0; k < tool.length; k++) if (tool[k] != null && tool[k].contains(x, y)) { toolTap(k); return true; }
-                dragG = -1;
+                dragG = mobile ? controlAt(x, y) : -1;
                 float pad = 10 * unit();
-                for (int g = 0; g < GROUPS; g++)
+                for (int g = 0; dragG < 0 && g < GROUPS; g++)
                     if (gbox[g] != null && x >= gbox[g].left - pad && x <= gbox[g].right + pad && y >= gbox[g].top - pad && y <= gbox[g].bottom + pad) { dragG = g; break; }
                 if (dragG < 0 && x >= picX * getWidth() && x <= (picX + picW) * getWidth() && y >= picY * getHeight() && y <= (picY + picH) * getHeight()) dragG = GROUPS;
                 dragId = id; lastX = x; lastY = y; downX = x; downY = y; moved = false; tapI = controlAt(x, y);
@@ -554,11 +642,15 @@ final class TouchControls extends View {
                     if (haptics) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     return true;
                 }
-                send(act, id, e.getX(i), e.getY(i));
+                send(mobile && active() ? LOOK_DOWN : act, id, e.getX(i), e.getY(i));
                 break;
             }
             case MotionEvent.ACTION_MOVE:
                 for (int i = 0; i < e.getPointerCount(); i++) if (e.getPointerId(i) != toggleId) send(act, e.getPointerId(i), e.getX(i), e.getY(i));
+                if (mobile && input && active()) {
+                    removeCallbacks(stopLook);
+                    postDelayed(stopLook, 55);
+                }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
@@ -573,6 +665,7 @@ final class TouchControls extends View {
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(stopLook);
                 toggleId = -1;
                 removeCallbacks(longPress);
                 send(act, 0, 0, 0);
@@ -631,8 +724,13 @@ final class TouchControls extends View {
             dim = off ? 0.35f : 1f;
             fill.setColor(held ? Color.argb(alpha(0.55f), 255, 255, 255) : Color.argb(alpha(0.35f), 0, 0, 0));
             line.setColor(Color.argb(alpha(0.9f), 255, 255, 255));
+            if (mobile) line.setColor(Color.argb(alpha(.9f), 223, 193, 139));
             if (kind[i] == STICK) drawStick(c, i);
             else if (kind[i] == DPAD) drawDpad(c, i);
+            else if (mobile) {
+                if (artwork == null) artwork = new MobileArtwork(getContext());
+                artwork.draw(c, cx[i], cy[i], r[i], buttons[i], label[i], alpha(1), held);
+            }
             else {
                 if (shape[i] == SHAPE_SHOULDER) {
                     rect.set(cx[i] - r[i], cy[i] - r[i] * 0.62f, cx[i] + r[i], cy[i] + r[i] * 0.62f);
@@ -666,6 +764,7 @@ final class TouchControls extends View {
             if (g == dragG) { fill.setColor(Color.argb(60, 255, 210, 60)); c.drawRoundRect(rect, 8 * u, 8 * u, fill); }
             c.drawRoundRect(rect, 8 * u, 8 * u, line);
         }
+        if (mobile) u = Math.min(u, w / 795f);
         float bw = 74 * u, bh = 34 * u, gap = 8 * u, x = (w - (TOOL.length * bw + (TOOL.length - 1) * gap)) / 2, y = 14 * u;
         text.setTextSize(15 * u);
         for (int k = 0; k < TOOL.length; k++, x += bw + gap) {
@@ -681,7 +780,7 @@ final class TouchControls extends View {
         }
         text.setTextSize(13 * u);
         text.setColor(Color.argb(230, 255, 255, 255));
-        String hint = dragG >= 0 && dragG < GROUPS ? Tx.s(dev.nxnative.android.R.string.game_group_drag_to_move, GROUP_NAME[dragG], Math.round(gsc[dragG] * 100))
+        String hint = dragG >= 0 && dragG < GROUPS ? Tx.s(dev.nxnative.android.R.string.game_group_drag_to_move, mobile ? controlKey(dragG) : GROUP_NAME[dragG], Math.round(gsc[dragG] * 100))
                 : dragG == GROUPS ? Tx.s(dev.nxnative.android.R.string.game_picture_drag_into_the_black) : Tx.s(dev.nxnative.android.R.string.game_drag_a_control_or_the);
         c.drawText(hint, w / 2f, y + bh + 22 * u, text);
         c.drawText(Tx.s(dev.nxnative.android.R.string.game_tap_a_control_to_hide_or_show), w / 2f, y + bh + 42 * u, text);
@@ -700,7 +799,7 @@ final class TouchControls extends View {
     }
 
     private void drawDpad(Canvas c, int i) {
-        float x = cx[i], y = cy[i], rr = r[i], w = rr * 0.36f;
+        float x = cx[i], y = cy[i], rr = r[i], w = rr * (mobile ? .205f : .36f);
         fill.setColor(Color.argb(alpha(0.25f), 0, 0, 0));
         c.drawCircle(x, y, rr, fill);
         c.drawCircle(x, y, rr, line);
@@ -709,7 +808,8 @@ final class TouchControls extends View {
             boolean held = (pressed[i] & dirs[k]) != 0;
             path.reset();
             // a triangle pointing away from the centre, rotated a quarter turn per direction
-            float[] pts = {0, -rr * 0.82f, w, -rr * 0.38f, -w, -rr * 0.38f};
+            float base = rr * (mobile ? .48f : .38f);
+            float[] pts = {0, -rr * 0.82f, w, -base, -w, -base};
             for (int j = 0; j < 6; j += 2) {
                 float px = pts[j], py = pts[j + 1];
                 for (int t = 0; t < k; t++) { float q = px; px = -py; py = q; }
@@ -717,6 +817,7 @@ final class TouchControls extends View {
             }
             path.close();
             fill.setColor(held ? Color.argb(alpha(0.9f), 255, 255, 255) : Color.argb(alpha(0.35f), 255, 255, 255));
+            if (mobile) fill.setColor(Color.argb(alpha(held ? 1 : .85f), 255, 225, 169));
             c.drawPath(path, fill);
         }
     }
@@ -734,6 +835,43 @@ final class TouchControls extends View {
         mg.check(4000 + mode);
         mg.setOnCheckedChangeListener((g, id) -> { mode(ctx, id - 4000); setMode(id - 4000); });
         box.addView(mg);
+        TextView preset = new TextView(ctx);
+        preset.setText(Tx.s(dev.nxnative.android.R.string.touch_preset));
+        box.addView(preset);
+        RadioGroup layouts = new RadioGroup(ctx);
+        layouts.setOrientation(RadioGroup.HORIZONTAL);
+        String[] names = Tx.arr(dev.nxnative.android.R.array.touch_presets);
+        for (int i = 0; i < names.length; i++) {
+            RadioButton option = new RadioButton(ctx);
+            option.setId(4200 + i);
+            option.setText(names[i]);
+            layouts.addView(option);
+        }
+        layouts.check(mobile ? 4201 : 4200);
+        box.addView(layouts);
+        LinearLayout camera = new LinearLayout(ctx);
+        camera.setOrientation(LinearLayout.VERTICAL);
+        TextView hint = new TextView(ctx), speed = new TextView(ctx);
+        hint.setText(Tx.s(dev.nxnative.android.R.string.touch_mobile_hint));
+        SeekBar gain = new SeekBar(ctx);
+        gain.setMax(225); // 25-250%
+        gain.setKeyProgressIncrement(5);
+        gain.setProgress(sensitivity - 25);
+        speed.setText(Tx.s(dev.nxnative.android.R.string.touch_look_speed, sensitivity));
+        gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                sensitivity = value + 25;
+                speed.setText(Tx.s(dev.nxnative.android.R.string.touch_look_speed, sensitivity));
+                prefs().edit().putInt("look_speed", sensitivity).apply();
+                configureLook();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        camera.addView(hint);
+        camera.addView(speed); camera.addView(gain);
+        camera.setVisibility(mobile ? VISIBLE : GONE);
+        box.addView(camera);
         TextView ol = new TextView(ctx), sl = new TextView(ctx);
         SeekBar os = new SeekBar(ctx), ss = new SeekBar(ctx);
         CheckBox hb = new CheckBox(ctx), lb = new CheckBox(ctx), tb = new CheckBox(ctx);
@@ -760,11 +898,29 @@ final class TouchControls extends View {
         };
         os.setOnSeekBarChangeListener(live);
         ss.setOnSeekBarChangeListener(live);
+        layouts.setOnCheckedChangeListener((group, id) -> {
+            if (id < 0 || mobile == (id == 4201)) return;
+            mobile = id == 4201;
+            mobile(ctx, mobile);
+            readStyle();
+            os.setOnSeekBarChangeListener(null);
+            ss.setOnSeekBarChangeListener(null);
+            os.setProgress(Math.round(opacity * 100) - 10);
+            ss.setProgress(Math.round(scale * 100) - 60);
+            os.setOnSeekBarChangeListener(live);
+            ss.setOnSeekBarChangeListener(live);
+            labels.run();
+            camera.setVisibility(mobile ? VISIBLE : GONE);
+            relayout();
+        });
         hb.setOnCheckedChangeListener((b, v) -> { haptics = v; save(); });
         lb.setOnCheckedChangeListener((b, v) -> prefs().edit().putBoolean("log", v).commit());
         android.widget.Button reset = new android.widget.Button(ctx);
         reset.setText(Tx.s(dev.nxnative.android.R.string.game_reset_the_controls));
-        reset.setOnClickListener(v -> { os.setProgress(50); ss.setProgress(40); hb.setChecked(true); });   // 60 % opacity, 100 % size, the tick on
+        reset.setOnClickListener(v -> {
+            os.setProgress(mobile ? 80 : 50); ss.setProgress(40); hb.setChecked(true); tb.setChecked(false);
+            if (mobile) gain.setProgress(75);
+        });
         box.addView(ol); box.addView(os); box.addView(sl); box.addView(ss); box.addView(hb); box.addView(lb); box.addView(tb); box.addView(reset);
         android.widget.Button ed = new android.widget.Button(ctx);   // the layout editor (runs onEditStart); the picture's position is in the panel's Picture rows (positionRows)
         ed.setText(Tx.s(dev.nxnative.android.R.string.game_edit_the_controls_layout));
@@ -776,5 +932,5 @@ final class TouchControls extends View {
     static boolean showLog(Context c) { return Prefs.open(c, "touch_controls").getBoolean("log", false); }
     static void showLog(Context c, boolean on) { Prefs.open(c, "touch_controls").edit().putBoolean("log", on).commit(); }
 
-    private void save() { prefs().edit().putFloat("opacity", opacity).putFloat("scale", scale).putBoolean("haptics", haptics).commit(); }
+    private void save() { prefs().edit().putFloat(styleKey("opacity"), opacity).putFloat(styleKey("scale"), scale).putBoolean("haptics", haptics).commit(); }
 }

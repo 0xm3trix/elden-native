@@ -135,10 +135,10 @@ void nxin_touch_default_layout(nxin_touch *t) {
     add(t, NXT_BUTTON, DM_BTN_MINUS, 0, 0.40f, 0.08f, 0.045f, "-");
     add(t, NXT_BUTTON, DM_BTN_PLUS, 0, 0.60f, 0.08f, 0.045f, "+");
 }
-static void release(nxin_touch *t, int ctl);
+enum { LOOK_POINTER = -3 };
+static int touch_changed(int ctl) { return ctl >= 0 || ctl == LOOK_POINTER ? 1 : ctl == -1 ? 2 : 0; }
 int nxin_touch_set_layout(nxin_touch *t, const nxhost_touch_control *c, int n, int *kept) {
-    int r = 0; for (int i = 0; i < t->np; i++) r |= t->p[i].ctl >= 0 ? 1 : t->p[i].ctl == -1 ? 2 : 0, release(t, t->p[i].ctl);
-    t->np = 0;
+    int r = nxin_touch_event(t, AM_CANCEL, 0, 0, 0);
     if (!c || n <= 0) nxin_touch_default_layout(t);
     else {
         t->n = n < NXT_MAX ? n : NXT_MAX;
@@ -152,6 +152,7 @@ void nxin_touch_init(nxin_touch *t) {
     memset(t, 0, sizeof *t);
     t->enabled = 1; t->sw = 16; t->sh = 9; t->gw = t->gh = 1;
     nxin_touch_default_layout(t);
+    t->look_gain = 1;
 }
 // Distance from a control's centre in units of the screen height
 static float dist(const nxin_touch *t, const nxhost_touch_control *c, float x, float y, float *dx, float *dy) {
@@ -187,22 +188,59 @@ static void drive(nxin_touch *t, nxin_pointer *p) {   // a pointer on a control:
     }
 }
 static void release(nxin_touch *t, int ctl) {
+    if (ctl == LOOK_POINTER) t->sx[1] = t->sy[1] = 0;
     if (ctl < 0) return;
     t->pressed[ctl] = 0;
     if (t->c[ctl].kind == NXT_STICK) t->sx[t->c[ctl].stick] = t->sy[t->c[ctl].stick] = 0;
 }
 static int in_game(const nxin_touch *t, float x, float y) { return x >= t->gx && y >= t->gy && x < t->gx + t->gw && y < t->gy + t->gh; }
+// Drive the right stick from relative velocity in screen heights per second.
+// Clamp sample time across long pauses and smooth out short touch samples.
+static void swipe_look(nxin_touch *t, float dx, float dy) {
+    float dt = fmaxf(.004f, fminf((t->event_ns - t->look_ns) * 1e-9f, .033f));
+    t->look_ns = t->event_ns;
+    dx *= t->sh > 0 ? t->sw / t->sh : 1;
+    float scale = 1.f / fmaxf(sqrtf(dx * dx + dy * dy), dt * 1.25f / t->look_gain);
+    float weight = dt / (dt + .012f);
+    t->sx[1] += weight * (dx * scale - t->sx[1]);
+    t->sy[1] += weight * (-dy * scale - t->sy[1]);
+    if (fabsf(t->sx[1]) + fabsf(t->sy[1]) < .035f) release(t, LOOK_POINTER);
+}
 int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y) {
+    if (action == AM_LOOK_CONFIG) {
+        t->look_gain = fmaxf(.25f, fminf(x, 2.5f));
+        return 0;
+    }
+    if (action == AM_LOOK_IDLE) {
+        for (int i = 0; i < t->np; i++) if (t->p[i].ctl == LOOK_POINTER) {
+            release(t, LOOK_POINTER);
+            return 1;
+        }
+        return 0;
+    }
     int k = -1; for (int i = 0; i < t->np; i++) if (t->p[i].id == id) k = i;
     if (action == AM_CANCEL) {   // the whole gesture is gone
-        int r = 0; for (int i = 0; i < t->np; i++) r |= t->p[i].ctl >= 0 ? 1 : t->p[i].ctl == -1 ? 2 : 0, release(t, t->p[i].ctl);
+        int r = 0;
+        for (int i = 0; i < t->np; i++) {
+            r |= touch_changed(t->p[i].ctl);
+            release(t, t->p[i].ctl);
+        }
         t->np = 0; return r;
     }
-    if (action == AM_DOWN || action == AM_POINTER_DOWN) {
+    if (action == AM_DOWN || action == AM_POINTER_DOWN || action == AM_LOOK_DOWN) {
         if (k >= 0 || t->np >= 16) return 0;
         nxin_pointer *p = &t->p[t->np++]; p->id = id; p->x = x; p->y = y; p->slot = -1;
         p->ctl = t->enabled ? hit(t, x, y) : -1;
         if (p->ctl >= 0) { for (int i = 0; i < t->np - 1; i++) if (t->p[i].ctl == p->ctl) { p->ctl = -2; return 0; } drive(t, p); return 1; }   // a control has one pointer
+        // Only Mobile sends LOOK_DOWN. A button keeps its finger even if it
+        // slides into the camera area, and a swipe never presses a button.
+        if (action == AM_LOOK_DOWN && t->enabled) {
+            p->ctl = -2;
+            for (int i = 0; i < t->np - 1; i++) if (t->p[i].ctl == LOOK_POINTER) return 0;
+            p->ctl = LOOK_POINTER;
+            t->look_ns = t->event_ns;
+            return 0;
+        }
         if (!in_game(t, x, y)) { p->ctl = -2; return 0; }
         p->ctl = -1;
         uint32_t used = 0; for (int i = 0; i < t->np - 1; i++) if (t->p[i].ctl == -1) used |= 1u << t->p[i].slot;
@@ -210,8 +248,10 @@ int nxin_touch_event(nxin_touch *t, int action, int id, float x, float y) {
         return 2;
     }
     if (k < 0) return 0;
-    nxin_pointer *p = &t->p[k]; p->x = x; p->y = y;
-    int r = p->ctl >= 0 ? 1 : p->ctl == -1 ? 2 : 0;
+    nxin_pointer *p = &t->p[k];
+    if (action == AM_MOVE && p->ctl == LOOK_POINTER) swipe_look(t, x - p->x, y - p->y);
+    p->x = x; p->y = y;
+    int r = touch_changed(p->ctl);
     if (action == AM_MOVE) { if (p->ctl >= 0) drive(t, p); return r; }
     if (action == AM_UP || action == AM_POINTER_UP) { release(t, p->ctl); t->p[k] = t->p[--t->np]; return r; }
     return 0;

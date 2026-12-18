@@ -1,6 +1,5 @@
 package dev.nxnative.android;
 
-import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
@@ -117,7 +116,8 @@ final class LaunchGlitter extends Drawable {
         if (!row.isEnabled() || !launch.contentEquals(label.getText()) || layout == null
                 || label.getWidth() == 0 || layout.getWidth() == 0 || layout.getHeight() == 0) return;
         if (sampled != layout || stride != Math.min(label.getWidth(), layout.getWidth())) sample(layout);
-        boolean animate = ValueAnimator.areAnimatorsEnabled() && row.hasWindowFocus();
+        // The launch artwork uses its own clock, independent of Android's transition scale.
+        boolean animate = row.hasWindowFocus() && row.isShown() && row.getWindowVisibility() == View.VISIBLE;
         long now = animate ? SystemClock.uptimeMillis() : 0L;
         float left = label.getLeft() + label.getCompoundPaddingLeft() - label.getScrollX();
         float top = label.getTop() + label.getBaseline() - layout.getLineBaseline(0) - label.getScrollY();
