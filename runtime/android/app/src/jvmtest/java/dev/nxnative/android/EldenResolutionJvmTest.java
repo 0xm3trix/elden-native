@@ -9,6 +9,22 @@ public final class EldenResolutionJvmTest {
         EldenResolution output = EldenResolution.OUTPUT, scene = EldenResolution.SCENE;
         check(EldenResolution.supports("0400F5802371E000"));
         check(!EldenResolution.supports("0100000000000000"));
+        double wide = EldenResolution.wideRatio(2688, 1216);
+        check(wide == EldenResolution.wideRatio(1216, 2688));
+        check(EldenResolution.wideRatio(1920, 1080) == 0);
+        check(EldenResolution.wideRatio(0, 1080) == 0);
+        check(EldenResolution.wideRatio(1536, 2048) == 0);
+        check(EldenResolution.height(0, wide) == 868);
+        check(EldenResolution.height(1, wide) == 724);
+        check(EldenResolution.height(2, wide) == 580);
+        check(scene.labels(0, "", "", wide)[scene.index("50")].equals("50% · 960 × 436"));
+        for (int i = 0; i < output.choices.length; i++) {
+            for (int width = 1600; width <= 4100; width++) {
+                int h = EldenResolution.height(i, EldenResolution.wideRatio(width, 900));
+                check(h % 4 == 0 && 3 * h >= EldenResolution.width(i));
+                check(h <= EldenResolution.height(i, 0));
+            }
+        }
         check(output.index("invalid") == 0 && scene.index("") == 0);
         check(output.labels(0, "Auto", "Default")[0].equals("1920 × 1080 · Default"));
         for (int i = 0; i < output.choices.length; i++) {

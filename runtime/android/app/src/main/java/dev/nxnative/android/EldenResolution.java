@@ -22,13 +22,32 @@ enum EldenResolution {
         return 0;
     }
 
-    // The game rounds viewport dimensions to the nearest four pixels.
+    static double wideRatio(int width, int height) {
+        if (width <= 0 || height <= 0) return 0;
+        double ratio = (double) Math.max(width, height) / Math.min(width, height);
+        return ratio > 16.0 / 9 ? Math.min(3, ratio) : 0;
+    }
+
+    static int width(int output) { return Integer.parseInt(OUTPUT.choices[output]) * 16 / 9; }
+
+    // Keep the selected width and align the output to the game's four-pixel viewport grid.
+    static int height(int output, double ratio) {
+        int normal = Integer.parseInt(OUTPUT.choices[output]);
+        if (ratio <= 16.0 / 9) return normal;
+        int w = width(output);
+        return Math.min(normal, 4 * Math.max((w + 11) / 12, (int)Math.round(w / ratio / 4)));
+    }
+
     String[] labels(int output, String dynamic, String defaultLabel) {
+        return labels(output, dynamic, defaultLabel, 0);
+    }
+
+    String[] labels(int output, String dynamic, String defaultLabel, double ratio) {
         String[] labels = new String[choices.length];
         for (int i = 0; i < choices.length; i++) {
             if (this == SCENE && i == 0) { labels[i] = dynamic; continue; }
-            int h = Integer.parseInt(OUTPUT.choices[this == OUTPUT ? i : output]);
-            int w = h * 16 / 9;
+            int index = this == OUTPUT ? i : output;
+            int h = height(index, ratio), w = width(index);
             if (this == SCENE) {
                 double scale = Double.parseDouble(choices[i]) / 100;
                 labels[i] = choices[i] + "% · " + (4 * Math.round(w / 4.0 * scale)) + " × " + (4 * Math.round(h / 4.0 * scale));

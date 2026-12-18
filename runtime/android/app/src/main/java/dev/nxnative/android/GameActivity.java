@@ -557,6 +557,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
             for (EldenResolution r : EldenResolution.values()) {
                 int selected = Prefs.resChoice(this, id, r);
+                if (r == EldenResolution.OUTPUT && ScreenShape.CHOICE.equals(Prefs.aspect(this, id))) {
+                    android.graphics.Rect window = getWindowManager().getCurrentWindowMetrics().getBounds();
+                    double ratio = EldenResolution.wideRatio(window.width(), window.height());
+                    int height = EldenResolution.height(selected, ratio);
+                    if (height < EldenResolution.height(selected, 0)) {
+                        env.add(r.env + "=" + EldenResolution.width(selected) + "x" + height);
+                        // Fit the rounded framebuffer to the exact window and share its bounds with touch input.
+                        int w = Math.max(window.width(), window.height()), h = Math.min(window.width(), window.height());
+                        env.add("DM_VK_PICTURE_ASPECT=" + Math.min(w, 3 * h) + ":" + h);
+                        continue;
+                    }
+                }
                 if (selected != 0) env.add(r.env + "=" + r.choices[selected]);
             }
         }

@@ -366,10 +366,18 @@ final class GameSettings {
         // ---- Picture ----
         if (EldenResolution.supports(id)) {
             int output = Prefs.resChoice(a, id, EldenResolution.OUTPUT);
+            boolean widescreen = ScreenShape.CHOICE.equals(Prefs.aspect(a, id));
+            android.graphics.Rect window = a.getWindowManager().getCurrentWindowMetrics().getBounds();
+            double ratio = widescreen ? EldenResolution.wideRatio(window.width(), window.height()) : 0;
+            picture.add(new Ui.Setting(a, R.drawable.ic_display, Tx.s(R.string.er_widescreen), null)
+                    .toggle(a, widescreen, (button, on) -> {
+                        Prefs.aspect(a, id, on ? ScreenShape.CHOICE : null);
+                        again.run();
+                    }).note(Tx.s(R.string.er_widescreen_note)).badge(Tx.s(R.string.game_experimental)));
             for (EldenResolution r : EldenResolution.values()) {
                 boolean scene = r == EldenResolution.SCENE;
                 String title = Tx.s(scene ? R.string.er_scene_resolution : R.string.er_output_resolution);
-                String[] resolutionLabels = r.labels(output, Tx.s(R.string.er_dynamic), Tx.s(R.string.er_default));
+                String[] resolutionLabels = r.labels(output, Tx.s(R.string.er_dynamic), Tx.s(R.string.er_default), ratio);
                 int current = Prefs.resChoice(a, id, r);
                 picture.add(new Ui.Setting(a, scene ? R.drawable.er_frames : R.drawable.ic_display, title, v ->
                     new PadFocus.Builder(a).setTitle(title).setSingleChoiceItems(resolutionLabels, current, (dialog, choice) -> {

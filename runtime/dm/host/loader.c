@@ -757,8 +757,18 @@ static void elden_pool_trial(module_t *m) {
 static void elden_resolution(module_t *m) {
     if (strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908")) return;
     const char *output = getenv("DM_ER_OUTPUT"), *scene = getenv("DM_ER_SCENE");
+    unsigned w = 0, h = 0;
     if (output && (!strcmp(output, "720") || !strcmp(output, "900"))) {
-        unsigned h = atoi(output), w = h * 16 / 9;
+        h = atoi(output);
+        w = h * 16 / 9;
+    } else if (output) {
+        // Wider views keep the selected pixel width within the original framebuffer budget.
+        char tail;
+        if (sscanf(output, "%4ux%4u%c", &w, &h, &tail) != 2 ||
+            (w != 1920 && w != 1600 && w != 1280) || h % 4 || h * 9 < w * 3 || h * 16 >= w * 9)
+            w = 0;
+    }
+    if (w) {
         uint32_t *size = m->size >= 0x4306808 ? (uint32_t *)(m->base + 0x4306800) : NULL;
         if (size && size[0] == 1920 && size[1] == 1080) {
             size[0] = w;
