@@ -1729,6 +1729,12 @@ public final class MainActivity extends Activity {
         }
         // What the dump holds: base, updates, DLC (DumpLayout.contents, read off the main thread: a .nup's TOC is hashed)
         Ui.add(content, Ui.section(this, Tx.s(R.string.home_game_files)), 16);
+        File gameFile = new File(g.gameDir);
+        if (gameFile.getName().endsWith(Nup.EXT)) {
+            LinearLayout verify = Ui.add(content, Ui.listCard(this), 6);
+            verify.addView(new Ui.Setting(this, R.drawable.er_check, Tx.s(R.string.er_verify),
+                    v -> VerifyGame.show(this, gameFile)).note(Tx.s(R.string.er_verify_note)).chevron(this).view);
+        }
         LinearLayout files = Ui.add(content, Ui.listCard(this), 6);
         TextView reading = Ui.small(this, Tx.s(R.string.home_reading_the_game_files));
         reading.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -1922,7 +1928,7 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 if (relinkFor != null) { Game g = relinkFor; relinkFor = null; relinkTo(g, ff); return; }
-                addAll(List.of(ff), true);
+                nupPicked(ff);
             });
         }, "nx-pick-nup").start();
     }
@@ -2011,7 +2017,9 @@ public final class MainActivity extends Activity {
     private void nupPicked(File nup) {
         if (Nup.wrongCase(nup)) { error(Tx.s(R.string.err_nup_rename, nup.getName())); return; }
         if (!Nup.picked(nup) && !nup.canRead()) { error(Tx.s(R.string.err_cannot_be_read, nup.toString())); return; }
-        addAll(List.of(nup), true);
+        Runnable add = () -> addAll(List.of(nup), true);
+        if (nup.getName().endsWith(Nup.EXT)) VerifyGame.beforeImport(this, nup, add);
+        else add.run();
     }
 
     /** What the background check of Add game found for one game */

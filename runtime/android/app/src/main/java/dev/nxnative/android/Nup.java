@@ -278,7 +278,7 @@ final class Nup {
             if (headerSize < 0x80) throw new IOException(f.getName() + ": header size " + headerSize);
             if (tocOff != headerSize) throw new IOException(f.getName() + ": the TOC is not right after the header");
             if ((blob & 15) != 0 || tocSize < 0x30 || blob < tocOff + tocSize) throw new IOException(f.getName() + ": the TOC and blob offsets do not fit");
-            if (size != len) throw new IOException(f.getName() + " is " + len + " bytes, its header says " + size + ": it is incomplete (still being copied?) or damaged");
+            if (size != len) throw new Damaged(f.getName() + " is " + len + " bytes, its header says " + size + ": it is incomplete (still being copied?) or damaged");
             if (flags != 0) throw new IOException(f.getName() + " has flags " + flags + " this app does not know");
             if (pkgCount < 1 || pkgCount > 65536) throw new IOException(f.getName() + " has " + pkgCount + " packages");
             if (0x30 + 0x40 * pkgCount > tocSize) throw new IOException(f.getName() + ": the package records do not fit in the TOC");
@@ -297,7 +297,7 @@ final class Nup {
                     left -= n;
                 }
                 if (!Arrays.equals(h.digest(), Arrays.copyOfRange(sb, 0x18, 0x38)))
-                    throw new IOException(f.getName() + ": its table of contents does not match its SHA-256: the file is damaged");
+                    throw new Damaged(f.getName() + ": its table of contents does not match its SHA-256: the file is damaged");
             }
             if (head[0] != 'T' || head[1] != 'O' || head[2] != 'C' || head[3] != 1) throw new IOException(f.getName() + ": no TOC magic");
             if (u32(head, 4) != pkgCount) throw new IOException(f.getName() + ": the TOC and the header count different packages");
@@ -323,6 +323,80 @@ final class Nup {
             if (bases > 1) throw new IOException(f.getName() + " has " + bases + " base packages");
             return new Nup(f, r.key, len, tocOff, tocSize, blob, dirs, files, poolOff, poolSize, pk);
         }
+    }
+
+    static final class Damaged extends IOException {
+        Damaged(String message) { super(message); }
+    }
+
+    interface Progress { void update(long bytes, long total, long index, long files) throws IOException; }
+
+    /** Check the actual source again, even if its size and timestamp still match a cached index.
+     * Walk the entire file table, including updates and add-ons. Keep one descriptor open throughout. */
+    static long verifyAll(File file, Progress progress) throws IOException {
+        try (Source r = source(file)) {
+            Nup n = read(file, r, true);
+            if (n.synth != null) throw new IOException("This package has no stored file checksums.");
+            if (n.fileCount <= 0) throw new Damaged("The package contains no files.");
+            long total = 0;
+            // Count uncompressed bytes in batches. A package can share storage between entries.
+            for (long i = 0; i < n.fileCount; ) {
+                int count = (int)Math.min(1024, n.fileCount - i);
+                byte[] records = n.toc(r, n.offFile + 0x50 * i, 0x50 * count);
+                for (int j = 0; j < count; j++) {
+                    long size = u64(records, j * 0x50 + 8);
+                    if (size < 0 || size > Long.MAX_VALUE - total) throw new Damaged("Invalid file size in the index.");
+                    total += size;
+                }
+                i += count;
+            }
+            byte[] buffer = new byte[1 << 20];
+            MessageDigest digest = sha256();
+            long done = 0;
+            for (long i = 0; i < n.fileCount; i++) {
+                progress.update(done, total, i + 1, n.fileCount);
+                Node entry = n.node(r, n.dirCount + i);
+                if (entry.extentSize < 0 || entry.size < 0 || entry.size > total - done ||
+                        (entry.codec == 0 && entry.extentSize != entry.size))
+                    throw new Damaged(entry.name + " has an invalid size.");
+                if (entry.codec == 0) {
+                    for (long offset = 0; offset < entry.size; ) {
+                        int len = (int)Math.min(buffer.length, entry.size - offset);
+                        r.read(entry.extentOffset + offset, buffer, 0, len);
+                        digest.update(buffer, 0, len);
+                        offset += len;
+                        if (offset < entry.size) progress.update(done + offset, total, i + 1, n.fileCount);
+                    }
+                } else {
+                    verifyCompressed(r, entry, digest, progress, done, total, i + 1, n.fileCount);
+                }
+                if (!MessageDigest.isEqual(entry.sha256, digest.digest()))
+                    throw new Damaged(entry.name + " (file " + (i + 1) + ") failed its SHA-256 check.");
+                done += entry.size;
+            }
+            if (done != total || r.ch.size() != r.size) throw new IOException("The package changed during verification.");
+            return n.fileCount;
+        }
+    }
+
+    private static void verifyCompressed(Source r, Node entry, MessageDigest digest, Progress progress,
+            long done, long total, long index, long count) throws IOException {
+        // The Java decoder takes a complete compressed frame. Never allocate an unbounded game archive.
+        if (entry.extentSize > STREAM_WINDOW) throw new IOException(entry.name + " is too large for the compressed file checker.");
+        byte[] compressed = new byte[(int)entry.extentSize];
+        r.read(entry.extentOffset, compressed, 0, compressed.length);
+        long[] written = {0};
+        try {
+            Zstd.decodeTo(compressed, 0, compressed.length, STREAM_WINDOW, (data, off, len) -> {
+                written[0] += len;
+                if (written[0] > entry.size) throw new Damaged("Incorrect decompressed size.");
+                digest.update(data, off, len);
+                progress.update(done + written[0], total, index, count);
+            });
+        } catch (IOException e) {
+            throw new IOException(entry.name + " could not be verified. " + e.getMessage(), e);
+        }
+        if (written[0] != entry.size) throw new Damaged(entry.name + " has an incorrect decompressed size.");
     }
 
     // ---- NSPs beside an NSP ----

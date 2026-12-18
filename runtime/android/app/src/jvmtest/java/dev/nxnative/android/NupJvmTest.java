@@ -223,6 +223,18 @@ public final class NupJvmTest {
     // ---- The reader ----
 
     static void reader(File nup, File d, boolean raw) throws IOException {
+        long[] last = {-1};
+        long verified = Nup.verifyAll(nup, (done, total, index, count) -> {
+            check(done >= last[0] && done <= total && index > 0 && index <= count, "verification progress");
+            last[0] = done;
+        });
+        check(verified > 0 && verified == Nup.open(nup).fileCount, "every file verified");
+        try {
+            Nup.verifyAll(nup, (done, total, index, count) -> { if (done > 0) throw new java.io.InterruptedIOException(); });
+            throw new AssertionError("verification ignored cancellation");
+        } catch (IOException e) {
+            check(e instanceof java.io.InterruptedIOException || e.getCause() instanceof java.io.InterruptedIOException, "cancelled");
+        }
         String tag = nup.getName() + ": ";
         Nup x = Nup.open(nup);
         check(Nup.open(nup) == x, tag + "cached");
@@ -294,8 +306,10 @@ public final class NupJvmTest {
         x[0x80 + 0x30 + 3] ^= 1;   // in the first package record
         Files.write(c.toPath(), x);
         expectBad(c, "SHA-256", "a TOC byte");
+        verifyDamage(c, "SHA-256");
         Files.write(c.toPath(), Arrays.copyOf(b, b.length - 1));
         expectBad(c, "incomplete", "one byte short");
+        verifyDamage(c, "incomplete");
         x = b.clone();
         x[1] = 'X';
         Files.write(c.toPath(), x);
@@ -305,12 +319,20 @@ public final class NupJvmTest {
         Files.write(c.toPath(), x);
         expectBad(c, "flags", "flags");
         Nup good = Nup.open(raw);
+        // A bit flip in the last chunk of a large RomFS asset leaves the index and executables intact.
+        Nup.Node asset = good.lookup(good.base(), "romfs/System/mixed.bin");
+        x = b.clone();
+        x[(int)(asset.extentOffset + asset.size - 1)] ^= 1;
+        Files.write(c.toPath(), x);
+        check(Nup.open(c).programId().equals(TID), "normal identification still works with a damaged asset");
+        verifyDamage(c, "mixed.bin");
         Nup.Node main = good.lookup(good.base(), "exefs/main");
         x = b.clone();
         x[(int) main.extentOffset + 0x200] ^= 0x55;
         File c2 = new File(t, "damaged-blob.nup");
         Files.write(c2.toPath(), x);
         Nup dn = Nup.open(c2);   // the TOC is fine
+        verifyDamage(c2, "main");
         try {
             dn.read(dn.lookup(dn.base(), "exefs/main"), -1);
             throw new AssertionError("a damaged file read whole");
@@ -320,6 +342,15 @@ public final class NupJvmTest {
         check(Arrays.equals(Arrays.copyOf(dn.read(dn.lookup(dn.base(), "exefs/main"), 0x60), 0x60), Arrays.copyOf(nso(1, 0x100), 0x60)), "its head still reads");
         c.delete();
         c2.delete();
+    }
+
+    static void verifyDamage(File file, String expected) throws IOException {
+        try {
+            Nup.verifyAll(file, (done, total, index, count) -> {});
+            throw new AssertionError("damaged package passed verification");
+        } catch (Nup.Damaged e) {
+            check(e.getMessage().contains(expected), "verification detail: " + e.getMessage());
+        }
     }
 
     // ---- Pack: DM_ROMFS and the aoc links ----
@@ -391,6 +422,7 @@ public final class NupJvmTest {
         try {
             check(!stand.exists() && Nup.picked(stand) && !Nup.picked(raw) && Nup.isNup(stand), "the stand-in: nothing there, a picked .nup");
             Nup x = Nup.open(stand);
+            check(Nup.verifyAll(stand, (done, total, index, count) -> {}) == x.fileCount, "verify picked file");
             check(x.programId().equals(TID) && x.packages.size() == 3 && Nup.open(stand) == x, "read through the opener, cached");
             byte[] main = x.read(x.lookup(x.find("update/458752"), "exefs/main"), -1);
             check(Arrays.equals(main, bytes(new File(d, "updates/458752/exefs/main"))), "a file read through the opener, its SHA-256 checked");
