@@ -10,7 +10,7 @@ Android installs this build beside the original `dev.nxnative.android.play` rele
 
 A regular clone of this repository contains the full [runtime source](runtime/), including the Android project, graphics translator tools, renderer, third-party notices, and [upstream license](runtime/LICENSE). The original v0.3.54 snapshot is in commit `61f8a5d` under `runtime/`. Its Git tree ID is `231c05718a5dec15bab785361caa33842cdb26b4`. Later commits apply the Elden Native changes directly to these files.
 
-The standalone build reads [the game profile](runtime/dm/games/0400F5802371E000/) and [tessellation header](runtime/dm/gfx/vk_android/vka_tess.h) in place. No separate upstream checkout, submodule, or patch step is required. Run the commands below from the repository root.
+The standalone build reads [the game profile](runtime/dm/games/0400F5802371E000/) and [tessellation header](runtime/dm/gfx/vk_android/vka_tess.h) in place. The standalone build fetches the pinned [MaliBridge by ASEbrahim](https://github.com/ASEbrahim/MaliBridge) revision with Git on first use. Install Android SDK CMake 3.22.1. The script builds only the Vulkan layer with the local Android adapter and includes its corresponding source and notices in the APK. Run the commands below from the repository root.
 
 ## Build the standalone APK
 

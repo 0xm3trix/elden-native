@@ -128,18 +128,39 @@ static int init_once(void) {
     { extern int nx_linux_vk_instance_exts(const char **out, int max); niext = (uint32_t)nx_linux_vk_instance_exts(iext, 4); V.has_android_surface = niext > 0; }
 #endif
     free(ie);
-    const char *layer = "VK_LAYER_KHRONOS_validation"; uint32_t nlayer = 0;
-    const char *ve = getenv("DM_VK_VALIDATE");
-    if (ve && atoi(ve)) {
-        uint32_t nl = 0; vk.vkEnumerateInstanceLayerProperties(&nl, NULL); VkLayerProperties *lp = calloc(nl ? nl : 1, sizeof *lp); vk.vkEnumerateInstanceLayerProperties(&nl, lp);
-        for (uint32_t i = 0; i < nl; i++) if (!strcmp(lp[i].layerName, layer)) nlayer = 1;
-        free(lp); VLOG("DM_VK_VALIDATE: validation layer %s", nlayer ? "on" : "not installed");
+    const char *layers[2]; uint32_t nlayer = 0;
+    const int validation = VKA_ENV("DM_VK_VALIDATE", 0);
+    const int bridge = VKA_ENV("DM_VK_MALIBRIDGE", 0) && !vka_driver_tag();
+    int use_bridge = 0;
+    if (validation || bridge) {
+        uint32_t nl = 0;
+        vk.vkEnumerateInstanceLayerProperties(&nl, NULL);
+        VkLayerProperties *lp = calloc(nl ? nl : 1, sizeof *lp);
+        int found = 0, debug = 0;
+        if (lp && vk.vkEnumerateInstanceLayerProperties(&nl, lp) >= 0) {
+            for (uint32_t i = 0; i < nl; i++) {
+                if (!strcmp(lp[i].layerName, "VK_LAYER_ELDEN_compat")) found = 1;
+                if (!strcmp(lp[i].layerName, "VK_LAYER_KHRONOS_validation")) debug = 1;
+            }
+        }
+        free(lp);
+        if (validation && debug) layers[nlayer++] = "VK_LAYER_KHRONOS_validation";
+        if (validation) VLOG("DM_VK_VALIDATE: validation layer %s", debug ? "on" : "not installed");
+        if (bridge && found) { layers[nlayer++] = "VK_LAYER_ELDEN_compat"; use_bridge = 1; }
+        if (bridge && !found) VRED("MaliBridge layer unavailable; using system Vulkan alone");
     }
     VkApplicationInfo ai = {VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "nxnative", .pEngineName = "nxnative", .apiVersion = VK_API_VERSION_1_3};
-    VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai, .enabledExtensionCount = niext, .ppEnabledExtensionNames = iext,
-                                .enabledLayerCount = nlayer, .ppEnabledLayerNames = &layer};
+    VkInstanceCreateInfo ici;
+create_instance:
+    ici = (VkInstanceCreateInfo) {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai, .enabledExtensionCount = niext, .ppEnabledExtensionNames = iext,
+                                .enabledLayerCount = nlayer, .ppEnabledLayerNames = layers};
     const VkAllocationCallbacks *vka_hostmem_callbacks(void);   // DM_VK_HOSTMEM=1: the driver's host memory counted (vka_hostmem.c); NULL otherwise
     VkResult r = vk.vkCreateInstance(&ici, vka_hostmem_callbacks(), &V.inst);
+    if (r && use_bridge) {
+        VRED("MaliBridge instance failed (%d); retrying without the layer", r);
+        use_bridge = 0; nlayer--;
+        goto create_instance;
+    }
     if (r) { VRED("vkCreateInstance %d", r); return 0; }
 #define I(f) vk.f = (PFN_##f)vk.vkGetInstanceProcAddr(V.inst, #f);
     VKA_INSTANCE_FNS(I)
@@ -166,10 +187,13 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    const char *dext[26]; uint32_t ndext = 0;
-#ifdef NX_LSFG
-    if (getenv("DM_LSFG_DSP_DIR") && has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) &&
-        has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME)) {
+    const char *dext[30]; uint32_t ndext = 0;
+    int arm_ahb = 0;
+#ifndef NX_LINUX
+    int has_ahb = has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) &&
+                  has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+    arm_ahb = has_ahb && V.props.vendorID == 0x13b5 && vka_fd_enabled();
+    if (arm_ahb || (has_ahb && getenv("DM_LSFG_DSP_DIR"))) {
         dext[ndext++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME;
         dext[ndext++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME;
     }
@@ -273,10 +297,27 @@ static int init_once(void) {
 #ifdef NX_LSFG
     zero_device(f13.synchronization2 && f2.features.shaderStorageImageExtendedFormats);
 #endif
-    if ((r = vk.vkCreateDevice(V.pd, &dci, vka_hostmem_callbacks(), &V.dev))) { VRED("vkCreateDevice %d", r); return 0; }
+    r = vk.vkCreateDevice(V.pd, &dci, vka_hostmem_callbacks(), &V.dev);
+    if (r && use_bridge) {
+        // Layer-supplied features and extensions cannot be reused on a bare device.
+        PFN_vkDestroyInstance destroy = (PFN_vkDestroyInstance)vk.vkGetInstanceProcAddr(V.inst, "vkDestroyInstance");
+        if (destroy) {
+            VRED("MaliBridge device failed (%d); retrying without the layer", r);
+            destroy(V.inst, vka_hostmem_callbacks());
+            V.inst = VK_NULL_HANDLE;
+            use_bridge = 0; nlayer--;
+            goto create_instance;
+        }
+    }
+    if (r) { VRED("vkCreateDevice %d", r); return 0; }
+    if (use_bridge) VLOG("MaliBridge compatibility layer active; BC textures %s", f2.features.textureCompressionBC ? "supported" : "unavailable");
 #define D(f) vk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f);
     VKA_DEVICE_FNS(D)
 #undef D
+#ifndef NX_LINUX
+    if (!x_fd) vk.vkGetMemoryFdKHR = NULL;
+    if (arm_ahb) vk.export_ahb = (PFN_vkGetMemoryAndroidHardwareBufferANDROID)vk.vkGetDeviceProcAddr(V.dev, "vkGetMemoryAndroidHardwareBufferANDROID");
+#endif
     void vka_hostmem_install(void); vka_hostmem_install();   // the live objects counted (vka_hostmem.c): first, so the wrappers below call through it
     fp_wrap_compiles();
     vka_shader_pfb_hook();   // (over the FPCR wrapper: the module it makes is the rewritten one)
@@ -290,7 +331,7 @@ static int init_once(void) {
         const char *e = getenv("DM_VK_PLACED_PROBE");
         if (!e || strcmp(e, "0")) V.placed = vka_placed_probe();
     }
-    if (!V.placed && x_fd && vka_fd_enabled()) {
+    if (!V.placed && (x_fd || arm_ahb) && vka_fd_enabled()) {
         char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
         VLOG("exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
     }
@@ -378,7 +419,7 @@ static int init_once(void) {
         VLOG("guest placed memory: %s", why);
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
-            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
+            if ((x_fd || arm_ahb) && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
     V.upload_type = V.guest_type;

@@ -840,6 +840,8 @@ public final class MainActivity extends Activity {
                 v -> openLink(UpdateCheck.PROJECT_URL)).chevron(this).view);
         links.addView(new Ui.Setting(this, R.drawable.er_bug, Tx.s(R.string.er_report),
                 v -> openLink(UpdateCheck.PROJECT_URL + "/issues/new")).chevron(this).view);
+        links.addView(new Ui.Setting(this, R.drawable.ic_github, "MaliBridge by ASEbrahim",
+                v -> openLink("https://github.com/ASEbrahim/MaliBridge")).chevron(this).view);
         links.addView(new Ui.Setting(this, R.drawable.er_info, Tx.s(R.string.er_credits),
                 v -> openLink(UpdateCheck.PROJECT_URL + "/blob/main/LICENSE")).value(Tx.s(R.string.er_credit_note)).chevron(this).view);
         refreshSettings();

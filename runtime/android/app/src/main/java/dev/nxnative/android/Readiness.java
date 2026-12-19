@@ -259,6 +259,12 @@ final class Readiness {
     /** Qualcomm's PCI vendor ID, as VkPhysicalDeviceProperties.vendorID reports it (gpu.vendor) */
     static final long VENDOR_QUALCOMM = 0x5143;
 
+    static boolean needsMaliBridge(Map<String, String> facts) {
+        if (facts == null || !"0".equals(facts.get("feature.textureCompressionBC"))) return false;
+        try { return Long.decode(facts.getOrDefault("gpu.vendor", "").trim()) == 0x13B5; }
+        catch (NumberFormatException ignored) { return false; }
+    }
+
     /**
      * Whether the custom drivers the app installs can run on this GPU: they are Adreno drivers (Turnip, Qualcomm's builds) loaded through libadrenotools, so only on
      * a GPU whose reported vendor ID is Qualcomm's. A Mali, Xclipse or PowerVR GPU has its system driver alone. Unknown (no facts): true, as before

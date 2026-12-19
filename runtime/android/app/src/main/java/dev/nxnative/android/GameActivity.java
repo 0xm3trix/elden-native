@@ -864,6 +864,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "DM_ROMFS=" + romfs, "DM_SAVE=" + save, "DM_TEMP=" + temp, "DM_ROOT=" + root, "DM_AOC_DIR=" + aoc,
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
+            // Probe the real system driver first. Only Arm devices missing BC need the layer.
+            if (Readiness.needsMaliBridge(rFacts)) {
+                env.add("DM_VK_MALIBRIDGE=1");
+                env.add("VKBRIDGE_CACHE_DIR=" + new File(getCacheDir(), "malibridge"));
+                // Direct decoding avoids the startup burst of GPU texture transcoding.
+                env.add("VKBRIDGE_BC_TRANSCODE=0");
+                env.add("VKBRIDGE_BC_BATCH=0");
+                env.add("VKBRIDGE_BC_GPU_TIME=0");
+            }
             // The shader layer lives in the pack (shaders/layer, kept between runs: LayerDir); a pack folder that cannot take it leaves the host's own place, DM_TEMP/shader_layer
             layerRoot = LayerDir.resolve(packDir, temp);
             runLayer = ShaderLibs.layerCovers(id, Prefs.layerEnv(this, id));   // the switch as the host gets it (DM_VK_LAYER=0 while Shaders while playing is off or in the player's lines; a Switch 2 title only)

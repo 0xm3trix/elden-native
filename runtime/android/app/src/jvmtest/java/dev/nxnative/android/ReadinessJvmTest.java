@@ -41,6 +41,10 @@ public final class ReadinessJvmTest {
         check(Readiness.compare("14.7", "14") > 0 && Readiness.compare("11.2", "14") < 0 && Readiness.compare("yes", "1") < 0, "decimals; text reads as 0");
 
         // Custom drivers (libadrenotools) only on a GPU whose reported vendor ID is Qualcomm's
+        check(Readiness.needsMaliBridge(Map.of("gpu.vendor", "0x13b5", "feature.textureCompressionBC", "0")), "Arm without BC");
+        check(!Readiness.needsMaliBridge(Map.of("gpu.vendor", "0x13b5", "feature.textureCompressionBC", "1"))
+                && !Readiness.needsMaliBridge(Map.of("gpu.vendor", "0x5143", "feature.textureCompressionBC", "0"))
+                && !Readiness.needsMaliBridge(Map.of()), "native BC, Adreno and unknown stay native");
         check(Readiness.customDriversFit(Map.of("gpu.vendor", "0x5143")) && !Readiness.customDriversFit(Map.of("gpu.vendor", "0x13b5"))
                 && Readiness.customDriversFit(Map.of()) && Readiness.customDriversFit(null) && Readiness.customDriversFit(Map.of("gpu.vendor", "?")), "customDriversFit");
 

@@ -49,3 +49,7 @@ Graphics and performance are still being tested and optimized. Frame rates, visu
 - **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
 
 Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). This repository includes the [full runtime source](runtime/). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).
+
+### Experimental Mali support
+
+[MaliBridge by ASEbrahim](https://github.com/ASEbrahim/MaliBridge) provides the optional Vulkan compatibility layer for Arm GPUs. Elden Native adds an Android device-layer adapter. The standalone APK includes the adapted source and notices based on [this revision](https://github.com/ASEbrahim/MaliBridge/tree/98abe0c06eef8c3a3cf42b758af0c60a2da0ffd4) in `assets/MaliBridge-source.zip` (GPL-3.0-or-later). Device compatibility is still being tested.

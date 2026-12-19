@@ -362,3 +362,10 @@ Use build.ps1 in PowerShell with the existing local folders. The optional -Scan 
 
 The device stores games/ER-0400F5802371E000.nup and packs/0400F5802371E000 under Android/data/dev.nxnative.android/files. Uninstalling the debug app removes app-specific files, including saves. Keep the original PC package. The test launcher accepts debug control intents and should be used only for development.
 
+## Arm GPU compatibility
+
+Run the standalone build on a Mali device using System. Keep the readiness report and launch log together. Check the following before loading a save.
+
+- With `gpu.vendor=0x13b5` and `feature.textureCompressionBC=0`, look for `MaliBridge compatibility layer active` and actual BC decode messages. Native BC devices and Turnip should skip the layer.
+- When placed maps and opaque FD export fail, look for `memory.fdAlias=1` with an Android hardware buffer probe and `exported alias GPU probe: coherent both ways`. A failed probe is a compatibility failure.
+- Check the title screen and a populated outdoor scene for missing textures and memory pressure. Direct decoding uses more RAM. Use `DM_VK_MALIBRIDGE=0` for a baseline run with the same driver.
