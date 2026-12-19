@@ -89,6 +89,18 @@ final class PadPanel {
         return m >= ON ? d : NONE;
     }
 
+    /** Prefer the next row, then the closest column. Horizontal moves stay in one row. */
+    static long distance(int dir, int x, int top, int bottom, int nextX, int nextTop, int nextBottom) {
+        boolean sameRow = nextTop < bottom && top < nextBottom;
+        if (dir == LEFT || dir == RIGHT) {
+            int delta = dir == LEFT ? x - nextX : nextX - x;
+            return sameRow && delta > 0 ? delta : Long.MAX_VALUE;
+        }
+        int gap = dir == UP ? top - nextBottom : nextTop - bottom;
+        if (gap < 0 || sameRow) return Long.MAX_VALUE;
+        return ((long) gap << 32) + Math.abs(nextX - x);
+    }
+
     /** A held direction moves again after this many ms: the n-th repeat (0: the first, after the press) */
     static long repeatDelay(int n) { return n == 0 ? 400 : 90; }
 

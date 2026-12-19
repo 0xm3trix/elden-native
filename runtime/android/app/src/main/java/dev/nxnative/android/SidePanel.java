@@ -3,6 +3,7 @@ package dev.nxnative.android;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -160,7 +161,7 @@ final class SidePanel extends FrameLayout {
     void close() {
         if (!isOpen()) return;
         open = menuOpen = false;
-        adjusting = null;
+        clearSelection();
         heldDir = stickHeld = PadPanel.NONE;
         removeCallbacks(repeat);
         removeCallbacks(tick);
@@ -200,7 +201,7 @@ final class SidePanel extends FrameLayout {
     private void showMenu() {
         if (!open) return;
         open = false;
-        adjusting = null;
+        clearSelection();
         heldDir = stickHeld = PadPanel.NONE;
         removeCallbacks(repeat);
         removeCallbacks(tick);
@@ -226,6 +227,7 @@ final class SidePanel extends FrameLayout {
             if (was) { sheet.setAlpha(0f); sheet.animate().alpha(1f).setDuration(150).start(); } else sheet.setAlpha(1f);
         }
         if (!same) {
+            clearSelection();
             box.removeAllViews();
             build();
             look();
@@ -234,7 +236,7 @@ final class SidePanel extends FrameLayout {
         sizes();
         menuSel = -1;   // a controller works in the section now; the menu marks which one shows
         paintMenu();
-        if (!isInTouchMode()) post(() -> { if (open) focusFirst(); });
+        if (!isInTouchMode()) post(this::ensureFocus);
         removeCallbacks(tick);
         refresh();
     }
@@ -390,9 +392,9 @@ final class SidePanel extends FrameLayout {
         }
     }
 
-    /** Up / down in the menu: the next row that way, stopping at the ends; the first press with none selected selects the first */
+    /** Wrap between Pause/Resume and Stop. With no selection, start on the first row. */
     private void menuStep(int delta) {
-        menuSelect(menuSel < 0 ? 0 : Math.max(0, Math.min(menuRows.size() - 1, menuSel + delta)));
+        menuSelect(menuSel < 0 ? 0 : PadPanel.tab(menuSel, delta, menuRows.size()));
     }
 
     /** Stop (the menu's): asks first, the safe choice focused */
@@ -422,19 +424,18 @@ final class SidePanel extends FrameLayout {
             else if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
                 if (menuSel < 0) { menuSelect(0); return true; }
                 menuRows.get(menuSel).performClick();
-                if (open) post(this::ensureFocus);   // a section picked with the controller: its focus out of touch mode, on its first row
+                if (open) post(this::ensureFocus);
             }
             return true;
         }
-        boolean lost = findFocus() == null || isInTouchMode() || !inside(findFocus());
+        boolean lost = !selected();
         if (adjusting != null) {   // a slider being adjusted: confirm keeps its value, back puts the one it had back; L / R keep it and switch sections
             if (k == back) { adjustEnd(true); return true; }
             if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) { adjustEnd(false); return true; }
             if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) adjustEnd(false);
         }
-        if (k == back) showMenu();
+        if (k == back) { showMenu(); if (menuSel < 0) menuSelect(menuSection.indexOf(tab)); }
         else if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) {
-            if (lost) ensureFocus();
             int[] vt = visibleTabs();
             int idx = 0;
             for (int i = 0; i < vt.length; i++) if (vt[i] == tab) { idx = i; break; }
@@ -482,8 +483,8 @@ final class SidePanel extends FrameLayout {
             else if (dir == PadPanel.RIGHT && menuSel >= 0 && menuSection.get(menuSel) >= 0) { showPage(menuSection.get(menuSel)); post(this::ensureFocus); }
             return;
         }
-        View f = findFocus();
-        if (f == null || isInTouchMode() || !inside(f)) { adjusting = null; ensureFocus(); return; }   // (the menu's sink still has it when a section was picked by touch)
+        if (!selected()) { ensureFocus(); return; }
+        View f = lit;
         if (adjusting != null) {
             if (f != adjusting) { adjusting = null; frame(f); }
             else {
@@ -494,24 +495,30 @@ final class SidePanel extends FrameLayout {
                 return;   // up / down stay on it until confirm or back ends the adjusting
             }
         }
-        int fd = dir == PadPanel.UP ? View.FOCUS_UP : dir == PadPanel.DOWN ? View.FOCUS_DOWN : dir == PadPanel.LEFT ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
-        View n = f.focusSearch(fd);
-        if (n != null && (fd == View.FOCUS_LEFT || fd == View.FOCUS_RIGHT) && !sameLine(f, n)) return;   // left / right stay in the line: from a slider or a lone row Android's search went off to another row
-        if (n != null && inside(n)) n.requestFocus();
-        else if (fd == View.FOCUS_UP || fd == View.FOCUS_DOWN) scroll.smoothScrollBy(0, (fd == View.FOCUS_UP ? -1 : 1) * scroll.getHeight() / 3);   // the notes past the last row
+        Rect from = bounds(f);
+        View best = null;
+        long score = Long.MAX_VALUE;
+        for (View candidate : selectableRows()) {
+            Rect to = bounds(candidate);
+            long distance = PadPanel.distance(dir, from.centerX(), from.top, from.bottom,
+                    to.centerX(), to.top, to.bottom);
+            if (distance < score) { best = candidate; score = distance; }
+        }
+        if (best != null) select(best);
+        else if (dir == PadPanel.UP || dir == PadPanel.DOWN)
+            scroll.smoothScrollBy(0, (dir == PadPanel.UP ? -1 : 1) * scroll.getHeight() / 3);
     }
 
-    /** a and b overlap vertically on the screen (the choices of one row) */
-    private static boolean sameLine(View a, View b) {
-        int[] pa = new int[2], pb = new int[2];
-        a.getLocationOnScreen(pa);
-        b.getLocationOnScreen(pb);
-        return pa[1] < pb[1] + b.getHeight() && pb[1] < pa[1] + a.getHeight();
+    private Rect bounds(View v) {
+        Rect r = new Rect();
+        v.getDrawingRect(r);
+        box.offsetDescendantRectToMyCoords(v, r);
+        return r;
     }
 
     /** Confirm: presses what has the focus; on a slider it starts adjusting it */
     private void activate() {
-        View f = findFocus();
+        View f = lit;
         if (f instanceof SeekBar) { adjusting = (SeekBar) f; adjustFrom = adjusting.getProgress(); frame(f); }
         else if (f != null) f.performClick();
     }
@@ -528,7 +535,7 @@ final class SidePanel extends FrameLayout {
             int inc = Math.max(1, s.getKeyProgressIncrement()), code = s.getProgress() > adjustFrom ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
             for (int n = Math.abs(s.getProgress() - adjustFrom) / inc + 1; n > 0 && s.getProgress() != adjustFrom; n--) s.onKeyDown(code, new KeyEvent(KeyEvent.ACTION_DOWN, code));
         }
-        if (s.isFocused()) frame(s);
+        if (s == lit) frame(s);
     }
 
     /** In the section's column (the menu has no focus of its own: menuSelect) */
@@ -537,31 +544,59 @@ final class SidePanel extends FrameLayout {
         return false;
     }
 
-    /** Out of touch mode (a controller is in use: requestFocusFromTouch), the focus on the section: kept where it is, else on its first row; in the menu its first row selected */
-    private void ensureFocus() {
-        if (!open) { if (menuOpen && menuSel < 0) menuSelect(0); return; }
-        View f = findFocus();
-        if (f != null && !isInTouchMode() && inside(f)) return;
-        View r = firstRow();
-        if (r != null) r.requestFocusFromTouch();
-    }
-    private void focusFirst() {
-        View f = firstRow();
-        if (f != null) f.requestFocus();
-    }
-    /** The first row of the section (null: it has none) */
-    private View firstRow() {
-        java.util.ArrayList<View> l = box.getFocusables(View.FOCUS_FORWARD);
-        return !l.isEmpty() ? l.get(0) : null;
+    // A joystick can leave Android in touch mode, where getFocusables() excludes
+    // normal buttons. Keep the panel selection independent of window focus.
+    private java.util.List<View> selectableRows() {
+        java.util.List<View> result = new java.util.ArrayList<>();
+        collectControls(box, result);
+        return result;
     }
 
-    /** The focus frame: a yellow outline on the focused row of the section (not in touch mode, where nothing has the focus) */
-    private void focusMoved(View old, View now) {
-        if (now != adjusting) adjusting = null;
-        if (lit != null) { lit.setForeground(null); lit = null; }
-        if (now == null || !inside(now) || isInTouchMode()) return;
-        frame(now);
+    private static void collectControls(View v, java.util.List<View> result) {
+        if (v.getVisibility() != VISIBLE || !v.isEnabled()) return;
+        if (v instanceof SeekBar || v.isClickable()) result.add(v);
+        else if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) collectControls(group.getChildAt(i), result);
+        }
     }
+
+    private boolean selected() {
+        return lit != null && lit.isShown() && lit.isEnabled() && inside(lit);
+    }
+
+    private void ensureFocus() {
+        if (!open || selected()) return;
+        java.util.List<View> list = selectableRows();
+        if (!list.isEmpty()) select(list.get(0));
+    }
+
+    private void select(View v) {
+        if (v != adjusting) adjusting = null;
+        if (!isInTouchMode()) v.requestFocus();
+        frame(v);
+        v.requestRectangleOnScreen(new Rect(0, 0, v.getWidth(), v.getHeight()), true);
+    }
+
+    private void clearSelection() {
+        adjusting = null;
+        if (lit != null) lit.setForeground(null);
+        lit = null;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) clearSelection();
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void focusMoved(View old, View now) {
+        if (!open || now == null || isInTouchMode() || !inside(now)) return;
+        if (now.isEnabled() && (now.isClickable() || now instanceof SeekBar)) {
+            if (now != adjusting) adjusting = null;
+            frame(now);
+        }
+    }
+
     /** The frame on v: a slider being adjusted gets a stronger fill and a thicker line */
     private void frame(View now) {
         if (lit != null && lit != now) lit.setForeground(null);
@@ -598,6 +633,7 @@ final class SidePanel extends FrameLayout {
     private void showTab(int k) {
         if (!open || k == tab) return;
         showPage(k);
+        post(this::ensureFocus);
     }
 
     /** The panel's size and text size (Prefs.panelSize / panelText): the section's width, and every row's least height and text size, over what build() made */
@@ -628,6 +664,8 @@ final class SidePanel extends FrameLayout {
         post(() -> {
             if (!open) return;
             int y = scroll.getScrollY();
+            boolean restore = lit != null;
+            clearSelection();
             buildMenu();   // the menu's rows in the panel's new size and text size too
             box.removeAllViews();
             build();
@@ -635,7 +673,8 @@ final class SidePanel extends FrameLayout {
             scroll.post(() -> {
                 scroll.scrollTo(0, y);
                 View f = focusId != 0 ? box.findViewById(focusId) : null;
-                if (f != null) f.requestFocus();
+                if (restore && f != null && f.isEnabled()) select(f);
+                else if (restore) ensureFocus();
             });
             refresh();
         });

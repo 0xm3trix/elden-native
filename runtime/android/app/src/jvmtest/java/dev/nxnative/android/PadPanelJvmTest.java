@@ -61,6 +61,15 @@ public final class PadPanelJvmTest {
         check(PadPanel.step(new boolean[] {false, true}, 1, -1) == 1, "nothing to step to");
         check(PadPanel.tab(0, -1, 4) == 3 && PadPanel.tab(3, 1, 4) == 0 && PadPanel.tab(1, 1, 4) == 2 && PadPanel.tab(0, 1, 0) == 0, "tabs go round");
 
+        long none = Long.MAX_VALUE;
+        check(PadPanel.distance(PadPanel.RIGHT, 10, 0, 30, 40, 0, 30) == 30, "next choice");
+        check(PadPanel.distance(PadPanel.RIGHT, 10, 0, 30, 40, 30, 60) == none, "stay in row");
+        check(PadPanel.distance(PadPanel.DOWN, 10, 0, 30, 40, 0, 30) == none, "skip same row");
+        check(PadPanel.distance(PadPanel.DOWN, 10, 0, 30, 90, 30, 60)
+                < PadPanel.distance(PadPanel.DOWN, 10, 0, 30, 10, 60, 90), "do not skip a row");
+        check(PadPanel.distance(PadPanel.UP, 80, 30, 60, 80, 0, 30)
+                < PadPanel.distance(PadPanel.UP, 80, 30, 60, 10, 0, 30), "keep column");
+
         // Confirm / back follow the game's mapping: by position the right button (BUTTON_B) is the Switch's A
         int[] cb = PadPanel.confirmBack("", 0);
         check(cb[0] == PadPanel.KEY_BUTTON_B && cb[1] == PadPanel.KEY_BUTTON_A, "by position: confirm right, back bottom");
