@@ -789,26 +789,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         } catch (RuntimeException e) { /* no answer: left as it was */ }
     }
 
-    // ---- Cheats (Game settings › Cheats, Cheats.java): with the switch on, the pack's profile cheat file and the player's imported ones merged into the game's cheats
-    // folder with the toggles as <build>.enabled, passed as DM_CHEATS; the in-game panel lists cheatList. Switch off: nothing passed, nothing listed ----
+    // Only expose the built-in list when enabled for this launch.
     private List<Cheats.Entry> cheatList = java.util.Collections.emptyList();
     private String cheatNote;   // the log line of the cheats this run started with (after the start, with the save's)
     /** The cheats this run started with, for the in-game panel's Cheats section: empty while Game settings › Cheats is off (Cheats.panel) */
     List<Cheats.Entry> cheats() { return cheatList; }
 
-    private void cheatsEnv(String id, Pack pack, File packDir, List<String> env) {
+    private void cheatsEnv(String id, Pack pack, List<String> env) {
         boolean has = Prefs.cheatsGame(id), on = Prefs.cheats(this, id);
         if (!has || !on) return;
         java.util.Set<String> builds = Cheats.builds16(String.join(" ", pack.builds));
         String build = builds.isEmpty() ? null : builds.iterator().next();
         if (build == null) { unknownNotes.add("[nxlaunch] Cheats: the pack names no main build; this start runs without cheats"); return; }
-        File folder = CheatsUi.folder(this, id), shipped = Cheats.packFile(packDir, build);
-        try {
-            List<Cheats.Entry> l = Cheats.install(shipped, folder, build, Prefs.cheatsOn(this, id));
-            if (l == null) { unknownNotes.add("[nxlaunch] Cheats: no cheat file for build " + build + (shipped == null ? " in the pack (Prepare again brings the game's own) and none imported" : "")); return; }
+        File folder = new File(new File(getFilesDir(), "cheats"), id);
+        try (java.io.InputStream asset = getAssets().open("cheats/" + id + "/" + build + ".txt")) {
+            java.util.Set<String> enabled = Prefs.cheatsOn(this, id);
+            List<Cheats.Entry> entries = Cheats.install(asset, folder, build, enabled);
+            if (entries == null) return;
             env.addAll(Cheats.env(true, true, folder));
-            cheatList = Cheats.panel(true, true, l);
-            cheatNote = "[nxlaunch] cheats: " + cheatList.size() + " cheats for build " + build + (shipped == null ? " (imported only: the pack has no profile cheat file)" : "") + ", " + Prefs.cheatsOn(this, id).size() + " on";
+            cheatList = Cheats.panel(true, true, entries);
+            int active = 0;
+            for (Cheats.Entry entry : cheatList) if (enabled.contains(entry.key)) active++;
+            cheatNote = "[nxlaunch] cheats: " + cheatList.size() + " entries for build " + build + ", " + active + " on";
         } catch (IOException e) { unknownNotes.add("[nxlaunch] Cheats: not set up (" + e.getMessage() + "); this start runs without cheats"); }
     }
 
@@ -891,7 +893,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             } catch (java.io.FileNotFoundException e) {   // an APK built without fontTools: the host's [YELLOW] line says so
             } catch (IOException e) { unknownNotes.add("[nxlaunch] the button-icon font is not placed (" + e.getMessage() + "): button icons in game text draw as '?'"); }
             String gpuNote = settingsEnv(id, env);
-            cheatsEnv(id, pack, packDir, env);
+            cheatsEnv(id, pack, env);
             // The 3D scene (Game settings › Resolution, ResPresets; Advanced › 3D scene, SceneRes): the chosen RomFS overlay in the pack, made by the pack step from the player's files,
             // or the chosen game arguments (scene_arg); a DM_ROMFS_OVERLAY or DM_GAME_ARGS_ADD line of the user's comes later and wins
             Profile sceneProf = Profile.of(id);

@@ -21,20 +21,8 @@
     <string name="render_restart_note">Bu değişiklik oyun yeniden başlatılınca uygulanır.</string>
     <string name="cheats_title">Hileler</string>
     <string name="cheats_caution">Hile değerleri oyun kaydedilirken saklanır.</string>
-    <string name="cheats_on">Oyun içi panelde hile listesi (Genel). Hile değerleri oyun kaydedilirken saklanır</string>
+    <string name="cheats_on">Oyun içi panelde hile listesi. Hile değerleri oyun kaydedilirken saklanır</string>
     <string name="cheats_off">Hile yok</string>
-    <string name="cheats_files_title">Hile dosyaları</string>
-    <string name="cheats_files_note">Oyunun kendi dosyası ve bu oyunun sürümü için içe aktardığınız Atmosphère biçimli dosyalar</string>
-    <string name="cheats_shipped">%1$s (uygulamayla gelir)</string>
-    <string name="cheats_shipped_missing">Oyunun kendi dosyası: bu oyunun paketine eklemek için Yeniden hazırla</string>
-    <string name="cheats_import_file">Hile dosyasını içe aktar…</string>
-    <string name="cheats_export">Hileleri dışa aktar…</string>
-    <string name="cheats_import_zip">Hileleri içe aktar…</string>
-    <string name="cheats_remove">Kaldır</string>
-    <string name="cheats_imported">%1$s içe aktarıldı. Hileleri bir sonraki başlatmadan itibaren oyun içi panelde listelenir.</string>
-    <string name="cheats_refused">İçe aktarılmadı: %1$s</string>
-    <string name="cheats_zip_done">%1$d hile dosyası ve hile anahtarları içe aktarıldı.</string>
-    <string name="cheats_exported">Hileler dışa aktarıldı.</string>
     <string name="settings_language_title">Dil</string>
     <string name="settings_language_system">Sistem varsayılanı (%1$s)</string>
     <string name="common_about">Hakkında</string>
@@ -288,7 +276,6 @@
     <string name="game_install_a_driver_zip_with">Sürücü zip dosyası kur (meta.json ile)</string>
     <string name="game_instanced_draws">Örnekli çizimler</string>
     <string name="game_internet_tailscale">İnternet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Hileleri bir sonraki başlangıçtan itibaren oyun içi panelden kalkar. Oyunun kendi dosyası kalır.</string>
     <string name="game_join_a_world_hosted_in">Bir PC\'de Recompia ile kurulan bir dünyaya katılın. Ana bilgisayarın IPv4 adresini ve İnternet / Tailscale için oda kodunu girin.</string>
     <string name="game_keep_running">Çalışmaya devam et</string>
     <string name="game_less_cpu_a_pass_on">Qualcomm sürücüsünde geçiş başına daha az CPU</string>
@@ -616,10 +603,6 @@
     <string name="game_press_lr_hint">%1$s. Her kumandada sırayla L + R\'ye basın: ilki oyuncu 1\'dir. Herkes katılınca katılmış bir kumandada A; oyuncu 1\'de B iptal eder.</string>
     <string name="game_player_n">Oyuncu %1$s</string>
     <string name="err_turn_on_all_files_access">%1$s için Tüm dosyalara erişimi açın, sonra oyunu yeniden başlatın.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Oyunun kendi dosyası ve %1$d içe aktarılan</item>
-        <item quantity="other">Oyunun kendi dosyası ve %1$d içe aktarılan</item>
-    </plurals>
     <string name="err_save_still_working">%1$s için bir kayıt yedeği veya geri yükleme hâlâ çalışıyor.</string>
     <string name="err_game_running_holds_save">%1$s çalışıyor (kaydını tutuyor): önce durdurun (oyun içi paneli › Oyunu durdur), sonra şunu yapın: %2$s. Oyun kaydını yazıyor olabilir.</string>
     <string name="err_no_save_yet">%1$s için henüz kayıt yok: yedeklenecek bir şey yok.</string>

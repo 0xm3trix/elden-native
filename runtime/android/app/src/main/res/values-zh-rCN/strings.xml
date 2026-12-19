@@ -21,20 +21,8 @@
     <string name="render_restart_note">此更改将在游戏重启后生效。</string>
     <string name="cheats_title">金手指</string>
     <string name="cheats_caution">使用金手指修改的数值会在游戏存档时保存。</string>
-    <string name="cheats_on">金手指列表位于游戏内面板（常规）。修改的数值会在游戏存档时保存</string>
+    <string name="cheats_on">金手指列表位于游戏内面板。修改的数值会在游戏存档时保存</string>
     <string name="cheats_off">无金手指</string>
-    <string name="cheats_files_title">金手指文件</string>
-    <string name="cheats_files_note">游戏自带的文件，以及你为此游戏版本导入的 Atmosphère 格式文件</string>
-    <string name="cheats_shipped">%1$s（随应用提供）</string>
-    <string name="cheats_shipped_missing">游戏自带的文件：请重新准备，将其加入此游戏的游戏包</string>
-    <string name="cheats_import_file">导入金手指文件…</string>
-    <string name="cheats_export">导出金手指…</string>
-    <string name="cheats_import_zip">导入金手指…</string>
-    <string name="cheats_remove">移除</string>
-    <string name="cheats_imported">已导入 %1$s。其中的金手指将从下次启动起显示在游戏内面板中。</string>
-    <string name="cheats_refused">未导入：%1$s</string>
-    <string name="cheats_zip_done">已导入 %1$d 个金手指文件和金手指开关。</string>
-    <string name="cheats_exported">金手指已导出。</string>
     <string name="settings_language_title">语言</string>
     <string name="settings_language_system">系统默认（%1$s）</string>
     <string name="common_about">关于</string>
@@ -287,7 +275,6 @@
     <string name="game_install_a_driver_zip_with">安装驱动 zip（包含 meta.json）</string>
     <string name="game_instanced_draws">实例化绘制</string>
     <string name="game_internet_tailscale">互联网 / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">其金手指将从下次启动起从游戏内面板中移除。游戏自带的文件保留不变。</string>
     <string name="game_join_a_world_hosted_in">加入在 PC 上的 Recompia 中创建的世界。输入主机的 IPv4 地址；如使用互联网 / Tailscale，还需输入其房间码。</string>
     <string name="game_keep_running">继续运行</string>
     <string name="game_less_cpu_a_pass_on">在 Qualcomm 驱动上每个通道减少 CPU 占用</string>
@@ -613,9 +600,6 @@
     <string name="game_press_lr_hint">%1$s。请依次在每个手柄上按 L + R：第一个是玩家 1。所有人加入后，在已加入的手柄上按 A；在玩家 1 上按 B 取消。</string>
     <string name="game_player_n">玩家 %1$s</string>
     <string name="err_turn_on_all_files_access">请为 %1$s 开启“所有文件”访问权限，然后重新启动游戏。</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="other">游戏自带的以及 %1$d 个导入的</item>
-    </plurals>
     <string name="err_save_still_working">%1$s 的存档备份或恢复仍在进行。</string>
     <string name="err_game_running_holds_save">%1$s 正在运行（占用着其存档）：请先停止它（其游戏内面板 › 停止游戏），然后再%2$s。游戏可能正在写入存档。</string>
     <string name="err_no_save_yet">%1$s 还没有存档：无需备份。</string>

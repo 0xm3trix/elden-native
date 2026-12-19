@@ -21,20 +21,8 @@
     <string name="render_restart_note">سيُطبَّق هذا التغيير عند إعادة تشغيل اللعبة.</string>
     <string name="cheats_title">الغشّ</string>
     <string name="cheats_caution">تُخزَّن القيم المعدّلة بالغشّ عند حفظ اللعبة.</string>
-    <string name="cheats_on">قائمة الغشّ في لوحة اللعبة (عام). تُخزَّن القيم المعدّلة بالغشّ عند حفظ اللعبة</string>
+    <string name="cheats_on">قائمة الغشّ في لوحة اللعبة. تُخزَّن القيم المعدّلة بالغشّ عند حفظ اللعبة</string>
     <string name="cheats_off">لا يوجد غشّ</string>
-    <string name="cheats_files_title">ملفات الغشّ</string>
-    <string name="cheats_files_note">ملف اللعبة نفسها، وملفات بصيغة Atmosphère تستوردها لإصدار هذه اللعبة</string>
-    <string name="cheats_shipped">%1$s (مرفق مع التطبيق)</string>
-    <string name="cheats_shipped_missing">ملف اللعبة نفسها: أعد التجهيز لإضافته إلى حزمة هذه اللعبة</string>
-    <string name="cheats_import_file">استيراد ملف غشّ…</string>
-    <string name="cheats_export">تصدير الغشّ…</string>
-    <string name="cheats_import_zip">استيراد الغشّ…</string>
-    <string name="cheats_remove">إزالة</string>
-    <string name="cheats_imported">تم استيراد %1$s. ستظهر ملفات الغشّ فيه في لوحة اللعبة من التشغيل التالي.</string>
-    <string name="cheats_refused">لم يُستورد: %1$s</string>
-    <string name="cheats_zip_done">تم استيراد %1$d من ملفات الغشّ ومفاتيح الغشّ.</string>
-    <string name="cheats_exported">تم تصدير الغشّ.</string>
     <string name="settings_language_title">اللغة</string>
     <string name="settings_language_system">افتراضي النظام (%1$s)</string>
     <string name="common_about">حول</string>
@@ -292,7 +280,6 @@
     <string name="game_install_a_driver_zip_with">تثبيت ملف zip لتعريف (يحتوي على meta.json)</string>
     <string name="game_instanced_draws">الرسم بالنُّسخ</string>
     <string name="game_internet_tailscale">الإنترنت / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">ستختفي ملفات الغشّ الخاصة به من لوحة اللعبة من التشغيل التالي. يبقى ملف اللعبة نفسها.</string>
     <string name="game_join_a_world_hosted_in">انضم إلى عالم مستضاف في Recompia على جهاز كمبيوتر. أدخل عنوان IPv4 للمضيف، ومع الإنترنت / Tailscale أدخل رمز الغرفة أيضًا.</string>
     <string name="game_keep_running">متابعة التشغيل</string>
     <string name="game_less_cpu_a_pass_on">استهلاك أقل للمعالج في كل تمريرة على تعريف Qualcomm</string>
@@ -628,14 +615,6 @@
     <string name="game_press_lr_hint">%1$s. اضغط L + R على كل ذراع تحكم بالتتابع: الأولى هي اللاعب 1. اضغط A على ذراع منضمّة عندما ينضم الجميع؛ وB على اللاعب 1 للإلغاء.</string>
     <string name="game_player_n">اللاعب %1$s</string>
     <string name="err_turn_on_all_files_access">فعّل «الوصول إلى كل الملفات» لـ %1$s، ثم شغّل اللعبة مرة أخرى.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="zero">ملف اللعبة نفسها و%1$d مستورد</item>
-        <item quantity="one">ملف اللعبة نفسها وملف مستورد (%1$d)</item>
-        <item quantity="two">ملف اللعبة نفسها وملفان مستوردان (%1$d)</item>
-        <item quantity="few">ملف اللعبة نفسها و%1$d ملفات مستوردة</item>
-        <item quantity="many">ملف اللعبة نفسها و%1$d ملفًا مستوردًا</item>
-        <item quantity="other">ملف اللعبة نفسها و%1$d مستورد</item>
-    </plurals>
     <string name="err_save_still_working">نسخ احتياطي أو استعادة للحفظ الخاص بـ %1$s لا يزال جاريًا.</string>
     <string name="err_game_running_holds_save">%1$s قيد التشغيل (وهي تحتفظ بحفظها): أوقفها أولًا (لوحة اللعبة الخاصة بها › إيقاف اللعبة)، ثم %2$s. قد تكون اللعبة تكتب حفظها.</string>
     <string name="err_no_save_yet">ليس لـ %1$s حفظ بعد: لا شيء لنسخه احتياطيًا.</string>

@@ -1972,7 +1972,6 @@ public final class MainActivity extends Activity {
         if (GameCopy.activityResult(this, request, data)) return;
         if (PackUi.documentResult(this, request, data.getData())) return;
         if (SaveUi.documentResult(this, request, data.getData())) return;
-        if (CheatsUi.documentResult(this, request, data.getData())) return;
         if (ModsUi.documentResult(this, request, data.getData())) return;
         if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
         if (request == PICK_NUP) {

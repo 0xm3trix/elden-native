@@ -21,20 +21,8 @@
     <string name="render_restart_note">La modifica si applica al riavvio del gioco.</string>
     <string name="cheats_title">Cheat</string>
     <string name="cheats_caution">I valori modificati con i cheat vengono salvati quando il gioco salva.</string>
-    <string name="cheats_on">Elenco dei cheat nel pannello di gioco (Generale). I valori modificati con i cheat vengono salvati quando il gioco salva</string>
+    <string name="cheats_on">Elenco dei cheat nel pannello di gioco. I valori modificati con i cheat vengono salvati quando il gioco salva</string>
     <string name="cheats_off">Nessun cheat</string>
-    <string name="cheats_files_title">File dei cheat</string>
-    <string name="cheats_files_note">Il file del gioco stesso e i file in formato Atmosphère che importi per la versione di questo gioco</string>
-    <string name="cheats_shipped">%1$s (incluso nell\'app)</string>
-    <string name="cheats_shipped_missing">Il file del gioco stesso: esegui di nuovo Prepara per aggiungerlo al pacchetto di questo gioco</string>
-    <string name="cheats_import_file">Importa file dei cheat…</string>
-    <string name="cheats_export">Esporta cheat…</string>
-    <string name="cheats_import_zip">Importa cheat…</string>
-    <string name="cheats_remove">Rimuovi</string>
-    <string name="cheats_imported">%1$s importato. I suoi cheat compaiono nel pannello di gioco dal prossimo avvio.</string>
-    <string name="cheats_refused">Non importato: %1$s</string>
-    <string name="cheats_zip_done">Importati %1$d file dei cheat e gli interruttori dei cheat.</string>
-    <string name="cheats_exported">Cheat esportati.</string>
     <string name="settings_language_title">Lingua</string>
     <string name="settings_language_system">Predefinita di sistema (%1$s)</string>
     <string name="common_about">Informazioni</string>
@@ -289,7 +277,6 @@
     <string name="game_install_a_driver_zip_with">Installa uno zip di driver (con meta.json)</string>
     <string name="game_instanced_draws">Instanced draw</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">I suoi cheat escono dal pannello di gioco dal prossimo avvio. Il file del gioco stesso resta.</string>
     <string name="game_join_a_world_hosted_in">Unisciti a un mondo ospitato in Recompia su un PC. Inserisci l\'indirizzo IPv4 dell\'host e, per Internet / Tailscale, il suo codice stanza.</string>
     <string name="game_keep_running">Lascia in esecuzione</string>
     <string name="game_less_cpu_a_pass_on">Meno CPU per pass con il driver Qualcomm</string>
@@ -619,11 +606,6 @@
     <string name="game_press_lr_hint">%1$s. Premi L + R su ogni controller a turno: il primo è il giocatore 1. A su un controller già collegato quando tutti sono dentro; B sul giocatore 1 annulla.</string>
     <string name="game_player_n">Giocatore %1$s</string>
     <string name="err_turn_on_all_files_access">Attiva l\'accesso a tutti i file per %1$s, poi avvia di nuovo il gioco.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Quello del gioco e %1$d importato</item>
-        <item quantity="many">Quello del gioco e %1$d di importati</item>
-        <item quantity="other">Quello del gioco e %1$d importati</item>
-    </plurals>
     <string name="err_save_still_working">Un backup o un ripristino del salvataggio di %1$s è ancora in corso.</string>
     <string name="err_game_running_holds_save">%1$s è in esecuzione (tiene occupato il suo salvataggio): fermalo prima (il suo pannello di gioco › Ferma il gioco), poi %2$s. Il gioco potrebbe star scrivendo il suo salvataggio.</string>
     <string name="err_no_save_yet">%1$s non ha ancora un salvataggio: non c\'è nulla da salvare.</string>

@@ -21,20 +21,8 @@
     <string name="render_restart_note">Ця зміна набуде чинності після перезапуску гри.</string>
     <string name="cheats_title">Чити</string>
     <string name="cheats_caution">Змінені читами значення зберігаються під час збереження гри.</string>
-    <string name="cheats_on">Список читів у внутрішньоігровій панелі (Загальне). Змінені читами значення зберігаються під час збереження гри</string>
+    <string name="cheats_on">Список читів у внутрішньоігровій панелі. Змінені читами значення зберігаються під час збереження гри</string>
     <string name="cheats_off">Без читів</string>
-    <string name="cheats_files_title">Файли читів</string>
-    <string name="cheats_files_note">Власний файл гри та файли формату Atmosphère, імпортовані вами для цієї збірки гри</string>
-    <string name="cheats_shipped">%1$s (вбудовано в додаток)</string>
-    <string name="cheats_shipped_missing">Власний файл гри: виконайте «Підготувати знову», щоб додати його до паку цієї гри</string>
-    <string name="cheats_import_file">Імпортувати файл читів…</string>
-    <string name="cheats_export">Експортувати чити…</string>
-    <string name="cheats_import_zip">Імпортувати чити…</string>
-    <string name="cheats_remove">Вилучити</string>
-    <string name="cheats_imported">Імпортовано %1$s. Його чити з\'являться у внутрішньоігровій панелі з наступного запуску.</string>
-    <string name="cheats_refused">Не імпортовано: %1$s</string>
-    <string name="cheats_zip_done">Імпортовано файлів читів: %1$d, а також перемикачі читів.</string>
-    <string name="cheats_exported">Чити експортовано.</string>
     <string name="settings_language_title">Мова</string>
     <string name="settings_language_system">Системна за замовчуванням (%1$s)</string>
     <string name="common_about">Про додаток</string>
@@ -290,7 +278,6 @@
     <string name="game_install_a_driver_zip_with">Встановити zip-архів драйвера (із meta.json)</string>
     <string name="game_instanced_draws">Інстансинг відмальовування</string>
     <string name="game_internet_tailscale">Інтернет / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Його чити зникнуть із внутрішньоігрової панелі з наступного запуску. Власний файл гри залишиться.</string>
     <string name="game_join_a_world_hosted_in">Приєднайтеся до світу, запущеного в Recompia на ПК. Введіть IPv4-адресу хоста, а для Інтернету / Tailscale — також код його кімнати.</string>
     <string name="game_keep_running">Продовжувати роботу</string>
     <string name="game_less_cpu_a_pass_on">Менше навантаження на CPU за прохід на драйвері Qualcomm</string>
@@ -622,12 +609,6 @@
     <string name="game_press_lr_hint">%1$s. По черзі натисніть L + R на кожному геймпаді: перший стане гравцем 1. Натисніть A на приєднаному геймпаді, коли всі готові; B на геймпаді гравця 1 скасовує.</string>
     <string name="game_player_n">Гравець %1$s</string>
     <string name="err_turn_on_all_files_access">Увімкніть доступ до всіх файлів для %1$s, а потім запустіть гру знову.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Власний файл гри та %1$d імпортований</item>
-        <item quantity="few">Власний файл гри та %1$d імпортовані</item>
-        <item quantity="many">Власний файл гри та %1$d імпортованих</item>
-        <item quantity="other">Власний файл гри та %1$d імпортованих</item>
-    </plurals>
     <string name="err_save_still_working">Резервне копіювання або відновлення збереження %1$s усе ще триває.</string>
     <string name="err_game_running_holds_save">%1$s запущена (вона утримує своє збереження): спершу зупиніть її (внутрішньоігрова панель › Зупинити гру), а потім виконайте %2$s. Гра може саме записувати збереження.</string>
     <string name="err_no_save_yet">%1$s ще не має збережень: нічого копіювати.</string>

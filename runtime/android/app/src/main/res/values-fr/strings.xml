@@ -21,20 +21,8 @@
     <string name="render_restart_note">Ce changement s\'appliquera au redémarrage du jeu.</string>
     <string name="cheats_title">Cheats</string>
     <string name="cheats_caution">Les valeurs modifiées par cheat sont enregistrées quand le jeu sauvegarde.</string>
-    <string name="cheats_on">Liste des cheats dans le panneau du jeu (Général). Les valeurs modifiées par cheat sont enregistrées quand le jeu sauvegarde</string>
+    <string name="cheats_on">Liste des cheats dans le panneau du jeu. Les valeurs modifiées par cheat sont enregistrées quand le jeu sauvegarde</string>
     <string name="cheats_off">Aucun cheat</string>
-    <string name="cheats_files_title">Fichiers de cheats</string>
-    <string name="cheats_files_note">Le fichier propre au jeu, et les fichiers au format Atmosphère que vous importez pour la version de ce jeu</string>
-    <string name="cheats_shipped">%1$s (fourni avec l\'app)</string>
-    <string name="cheats_shipped_missing">Le fichier propre au jeu : Préparer à nouveau pour l\'ajouter au pack de ce jeu</string>
-    <string name="cheats_import_file">Importer un fichier de cheats…</string>
-    <string name="cheats_export">Exporter les cheats…</string>
-    <string name="cheats_import_zip">Importer des cheats…</string>
-    <string name="cheats_remove">Retirer</string>
-    <string name="cheats_imported">%1$s importé. Ses cheats apparaissent dans le panneau du jeu dès le prochain démarrage.</string>
-    <string name="cheats_refused">Non importé : %1$s</string>
-    <string name="cheats_zip_done">%1$d fichiers de cheats et les interrupteurs de cheats importés.</string>
-    <string name="cheats_exported">Cheats exportés.</string>
     <string name="settings_language_title">Langue</string>
     <string name="settings_language_system">Par défaut du système (%1$s)</string>
     <string name="common_about">À propos</string>
@@ -289,7 +277,6 @@
     <string name="game_install_a_driver_zip_with">Installer un .zip de pilote (avec meta.json)</string>
     <string name="game_instanced_draws">Dessins instanciés</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Ses cheats quittent le panneau du jeu dès le prochain démarrage. Le fichier propre au jeu reste.</string>
     <string name="game_join_a_world_hosted_in">Rejoignez un monde hébergé dans Recompia sur un PC. Saisissez l\'adresse IPv4 de l\'hôte et, pour Internet / Tailscale, son code de salon.</string>
     <string name="game_keep_running">Continuer</string>
     <string name="game_less_cpu_a_pass_on">Moins de CPU par passe sur le pilote de Qualcomm</string>
@@ -619,11 +606,6 @@
     <string name="game_press_lr_hint">%1$s. Appuyez sur L + R sur chaque manette à tour de rôle : la première est le joueur 1. A sur une manette déjà ajoutée quand tout le monde est prêt ; B sur le joueur 1 annule.</string>
     <string name="game_player_n">Joueur %1$s</string>
     <string name="err_turn_on_all_files_access">Activez l\'accès à Tous les fichiers pour %1$s, puis relancez le jeu.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Celui du jeu et %1$d importé</item>
-        <item quantity="many">Celui du jeu et %1$d importés</item>
-        <item quantity="other">Celui du jeu et %1$d importés</item>
-    </plurals>
     <string name="err_save_still_working">Une sauvegarde ou une restauration des parties de %1$s est encore en cours.</string>
     <string name="err_game_running_holds_save">%1$s est en cours d\'exécution (il utilise sa sauvegarde de jeu) : arrêtez-le d\'abord (son panneau du jeu › Arrêter le jeu), puis %2$s. Le jeu est peut-être en train d\'écrire sa sauvegarde.</string>
     <string name="err_no_save_yet">%1$s n\'a pas encore de sauvegarde de jeu : rien à copier.</string>

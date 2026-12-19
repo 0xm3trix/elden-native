@@ -24,23 +24,12 @@
     </string-array>
     <!-- shown only when a pick needs another render target pool size than the running game loaded (in Game settings: than the setting stored before the pick) -->
     <string name="render_restart_note">This change will apply on game restart.</string>
-    <!-- Cheats (a game whose profile has cheat files: Game settings › Game options, its Cheat files sheet, and the in-game panel's General tab; Cheats.java, CheatsUi.java) -->
+    <!-- Built-in Cheats toggle and in-game panel -->
     <string name="cheats_title">Cheats</string>
-    <string name="cheats_caution">Cheated values are stored when the game saves.</string>
-    <string name="cheats_on">Cheat list in the in-game panel (General). Cheated values are stored when the game saves</string>
+    <string name="cheats_caution">Back up your save first. Turning a cheat off will not undo saved changes, including runes.</string>
+    <string name="cheats_on">Open Cheats in the in-game panel. Back up your save before using cheats.</string>
+    <string name="cheat_failed">Could not change this cheat.</string>
     <string name="cheats_off">No cheats</string>
-    <string name="cheats_files_title">Cheat files</string>
-    <string name="cheats_files_note">The game\'s own file, and Atmosphère-format files you import for this game\'s build</string>
-    <string name="cheats_shipped">%1$s (comes with the app)</string>
-    <string name="cheats_shipped_missing">The game\'s own file: Prepare again to add it to this game\'s pack</string>
-    <string name="cheats_import_file">Import cheat file…</string>
-    <string name="cheats_export">Export cheats…</string>
-    <string name="cheats_import_zip">Import cheats…</string>
-    <string name="cheats_remove">Remove</string>
-    <string name="cheats_imported">Imported %1$s. Its cheats are listed in the in-game panel from the next start.</string>
-    <string name="cheats_refused">Not imported: %1$s</string>
-    <string name="cheats_zip_done">Imported %1$d cheat files and the cheat switches.</string>
-    <string name="cheats_exported">Cheats exported.</string>
     <!-- The launcher's text, moved out of the code (Tx.s(R.string.key); android/README.md, Languages). English is the source and the fallback. Keys by screen:
          common_ (shared), home_, settings_, game_, prepare_, ready_, err_. The Advanced page, log lines and [RED] lines stay English in the code -->
     <string name="settings_language_title">Language</string>
@@ -356,7 +345,6 @@
     <string name="game_install_a_driver_zip_with">Install a driver zip (with meta.json)</string>
     <string name="game_instanced_draws">Instanced draws</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Its cheats leave the in-game panel from the next start. The game\'s own file stays.</string>
     <string name="game_join_a_world_hosted_in">Join a world hosted in Recompia on a PC. Enter the host\'s IPv4 address and, for Internet / Tailscale, its room code.</string>
     <string name="game_keep_running">Keep running</string>
     <string name="game_less_cpu_a_pass_on">Less CPU a pass on Qualcomm\'s driver</string>
@@ -712,10 +700,6 @@
     <string name="game_press_lr_hint">%1$s. Press L + R on each controller in turn: the first is player 1. A on a joined controller when everyone is in; B on player 1 cancels.</string>
     <string name="game_player_n">Player %1$s</string>
     <string name="err_turn_on_all_files_access">Turn on All files access for %1$s, then start the game again.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">The game\'s own and %1$d imported</item>
-        <item quantity="other">The game\'s own and %1$d imported</item>
-    </plurals>
 
     <!-- placeholders (saves, storage) -->
     <string name="err_save_still_working">A save backup or restore of %1$s is still working.</string>

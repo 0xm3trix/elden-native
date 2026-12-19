@@ -1,5 +1,5 @@
 """The launcher's cheats (Cheats.java with android/app/src/jvmtest's CheatsJvmTest): the parse against the host's rules, the Game settings › Cheats switch (off: no
-DM_CHEATS, no panel rows), the import's build gate, the merge's naming, a start's merged folder, the export / import zip; and the wiring from the panel to the host
+DM_CHEATS, no panel rows), built-in codes only, legacy files ignored; and the wiring from the panel to the host
 (Native.cheatSet → nxlaunch.c → hle_cheats.c nxhost_cheat_set). The JVM part is skipped without a JDK."""
 import shutil
 import subprocess
@@ -30,7 +30,7 @@ class Jvm(unittest.TestCase):
     def test_cheats(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)
-            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(SRC / 'Cheats.java'), str(SRC / 'Json.java'), str(TEST)],
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), str(SRC / 'Cheats.java'), str(TEST)],
                            check=True, capture_output=True, text=True)
             (d / 'work').mkdir()
             r = subprocess.run(['java', '-cp', str(d / 'classes'), 'dev.nxnative.android.CheatsJvmTest', str(d / 'work'), str(OOT)], capture_output=True, text=True)

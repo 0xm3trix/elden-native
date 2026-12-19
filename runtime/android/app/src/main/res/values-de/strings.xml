@@ -21,20 +21,8 @@
     <string name="render_restart_note">Die Änderung gilt beim nächsten Spielstart.</string>
     <string name="cheats_title">Cheats</string>
     <string name="cheats_caution">Gecheatete Werte werden beim Speichern des Spiels übernommen.</string>
-    <string name="cheats_on">Cheat-Liste im Ingame-Panel (Allgemein). Gecheatete Werte werden beim Speichern des Spiels übernommen</string>
+    <string name="cheats_on">Cheat-Liste im Ingame-Panel. Gecheatete Werte werden beim Speichern des Spiels übernommen</string>
     <string name="cheats_off">Keine Cheats</string>
-    <string name="cheats_files_title">Cheat-Dateien</string>
-    <string name="cheats_files_note">Die spieleigene Datei und Dateien im Atmosphère-Format, die du für die Version dieses Spiels importierst</string>
-    <string name="cheats_shipped">%1$s (in der App enthalten)</string>
-    <string name="cheats_shipped_missing">Die spieleigene Datei: Bereite das Spiel erneut vor, um sie dem Paket dieses Spiels hinzuzufügen</string>
-    <string name="cheats_import_file">Cheat-Datei importieren…</string>
-    <string name="cheats_export">Cheats exportieren…</string>
-    <string name="cheats_import_zip">Cheats importieren…</string>
-    <string name="cheats_remove">Entfernen</string>
-    <string name="cheats_imported">%1$s importiert. Die Cheats stehen ab dem nächsten Start im Ingame-Panel.</string>
-    <string name="cheats_refused">Nicht importiert: %1$s</string>
-    <string name="cheats_zip_done">%1$d Cheat-Dateien und die Cheat-Schalter importiert.</string>
-    <string name="cheats_exported">Cheats exportiert.</string>
     <string name="settings_language_title">Sprache</string>
     <string name="settings_language_system">Systemstandard (%1$s)</string>
     <string name="common_about">Info</string>
@@ -288,7 +276,6 @@
     <string name="game_install_a_driver_zip_with">Treiber-ZIP installieren (mit meta.json)</string>
     <string name="game_instanced_draws">Instanced Draws</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Seine Cheats verschwinden ab dem nächsten Start aus dem Ingame-Panel. Die spieleigene Datei bleibt.</string>
     <string name="game_join_a_world_hosted_in">Tritt einer Welt bei, die in Recompia auf einem PC gehostet wird. Gib die IPv4-Adresse des Hosts und, für Internet / Tailscale, seinen Raumcode ein.</string>
     <string name="game_keep_running">Weiterlaufen lassen</string>
     <string name="game_less_cpu_a_pass_on">Weniger CPU pro Pass beim Qualcomm-Treiber</string>
@@ -616,10 +603,6 @@
     <string name="game_press_lr_hint">%1$s. Drücke nacheinander an jedem Controller L + R: Der erste ist Spieler 1. A an einem beigetretenen Controller, wenn alle dabei sind; B an Spieler 1 bricht ab.</string>
     <string name="game_player_n">Spieler %1$s</string>
     <string name="err_turn_on_all_files_access">Schalte den Zugriff auf alle Dateien für %1$s ein und starte das Spiel dann erneut.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Das Eigene des Spiels und %1$d importiert</item>
-        <item quantity="other">Das Eigene des Spiels und %1$d importiert</item>
-    </plurals>
     <string name="err_save_still_working">Eine Sicherung oder Wiederherstellung des Spielstands von %1$s läuft noch.</string>
     <string name="err_game_running_holds_save">%1$s läuft (es hält seinen Spielstand fest): Beende es zuerst (sein Ingame-Panel › Spiel beenden), dann %2$s. Das Spiel schreibt möglicherweise gerade seinen Spielstand.</string>
     <string name="err_no_save_yet">%1$s hat noch keinen Spielstand: Es gibt nichts zu sichern.</string>

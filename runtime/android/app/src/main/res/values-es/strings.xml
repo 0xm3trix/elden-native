@@ -21,20 +21,8 @@
     <string name="render_restart_note">Este cambio se aplicará al reiniciar el juego.</string>
     <string name="cheats_title">Trucos</string>
     <string name="cheats_caution">Los valores con trucos se guardan cuando el juego guarda.</string>
-    <string name="cheats_on">Lista de trucos en el panel del juego (General). Los valores con trucos se guardan cuando el juego guarda</string>
+    <string name="cheats_on">Lista de trucos en el panel del juego. Los valores con trucos se guardan cuando el juego guarda</string>
     <string name="cheats_off">Sin trucos</string>
-    <string name="cheats_files_title">Archivos de trucos</string>
-    <string name="cheats_files_note">El archivo propio del juego y los archivos en formato Atmosphère que importes para la versión de este juego</string>
-    <string name="cheats_shipped">%1$s (incluido en la app)</string>
-    <string name="cheats_shipped_missing">El archivo propio del juego: Preparar de nuevo para añadirlo al paquete de este juego</string>
-    <string name="cheats_import_file">Importar archivo de trucos…</string>
-    <string name="cheats_export">Exportar trucos…</string>
-    <string name="cheats_import_zip">Importar trucos…</string>
-    <string name="cheats_remove">Quitar</string>
-    <string name="cheats_imported">Se importó %1$s. Sus trucos aparecen en el panel del juego desde el próximo inicio.</string>
-    <string name="cheats_refused">No importado: %1$s</string>
-    <string name="cheats_zip_done">Se importaron %1$d archivos de trucos y los interruptores de trucos.</string>
-    <string name="cheats_exported">Trucos exportados.</string>
     <string name="settings_language_title">Idioma</string>
     <string name="settings_language_system">Predeterminado del sistema (%1$s)</string>
     <string name="common_about">Acerca de</string>
@@ -289,7 +277,6 @@
     <string name="game_install_a_driver_zip_with">Instalar un .zip de controlador (con meta.json)</string>
     <string name="game_instanced_draws">Dibujos instanciados</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Sus trucos salen del panel del juego desde el próximo inicio. El archivo propio del juego se conserva.</string>
     <string name="game_join_a_world_hosted_in">Únete a un mundo alojado en Recompia en un PC. Introduce la dirección IPv4 del anfitrión y, para Internet / Tailscale, su código de sala.</string>
     <string name="game_keep_running">Seguir ejecutando</string>
     <string name="game_less_cpu_a_pass_on">Menos CPU por pasada en el controlador de Qualcomm</string>
@@ -619,11 +606,6 @@
     <string name="game_press_lr_hint">%1$s. Pulsa L + R en cada mando por turno: el primero es el jugador 1. A en un mando ya unido cuando todos estén dentro; B en el jugador 1 cancela.</string>
     <string name="game_player_n">Jugador %1$s</string>
     <string name="err_turn_on_all_files_access">Activa el acceso a Todos los archivos para %1$s y vuelve a iniciar el juego.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">El propio del juego y %1$d importado</item>
-        <item quantity="many">El propio del juego y %1$d importados</item>
-        <item quantity="other">El propio del juego y %1$d importados</item>
-    </plurals>
     <string name="err_save_still_working">Una copia o restauración de partidas de %1$s sigue en curso.</string>
     <string name="err_game_running_holds_save">%1$s se está ejecutando (mantiene su partida): deténlo primero (su panel del juego › Detener el juego) y luego %2$s. Puede que el juego esté escribiendo su partida.</string>
     <string name="err_no_save_yet">%1$s aún no tiene partida: nada que copiar.</string>

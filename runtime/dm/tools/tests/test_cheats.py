@@ -81,6 +81,27 @@ class Files(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'profile folder|build ID'): g.cheats()
 
 
+class EldenRing(unittest.TestCase):
+    def test_bundled_switches(self):
+        path, = game.load('0400F5802371E000').cheats()
+        self.assertEqual(path.stem, 'AE47A0F46AFA8322')
+        entries = parse(path.read_text(encoding='utf-8'))
+        self.assertFalse(any(kind == '{' for kind, _, _ in entries))
+        codes = {name: words for _, name, words in entries if words}
+        for name in ('Infinite HP', 'Infinite FP', 'Infinite Stamina', 'One-Hit Kill - on'):
+            self.assertIn(name, codes)
+        self.assertEqual(codes['Max Runes (999,999,999)'][-3], 999999999)
+        for name, words in codes.items():
+            if name.endswith(' - on'):
+                restore = codes[name[:-5] + ' - off']
+                if words[0] == 0x01000000:
+                    self.assertEqual(restore, [words[0], words[1], 0])
+                else:
+                    self.assertEqual(restore[:-8], words[:-8])
+                    self.assertEqual(restore[-6:], words[-6:])
+                    self.assertEqual(restore[-7] ^ words[-7], 0xFFFF)
+
+
 class Ocarina(unittest.TestCase):
     MGR, ARRAY, STRIDE, VALUE = 0x4E842A8, 0xD8, 0x28, 0x1C
     ROWS = {'Infinite Rupees (999)': (962, 999), 'Infinite Arrows (99)': (1006, 99), 'Infinite Bombs (99)': (1007, 99), 'Infinite Bombchus (99)': (1011, 99),

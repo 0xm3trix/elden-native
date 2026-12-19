@@ -23,7 +23,7 @@ class Wiring(unittest.TestCase):
 
     def test_panel(self):
         t = (JAVA / 'SidePanel.java').read_text()
-        for s in ('boolean padKey(KeyEvent e)', 'boolean padMotion(MotionEvent e)', 'requestFocusFromTouch', 'OnGlobalFocusChangeListener', 'TAB_NAMES'):
+        for s in ('boolean padKey(KeyEvent e)', 'boolean padMotion(MotionEvent e)', 'requestFocusFromTouch', 'OnGlobalFocusChangeListener', 'visibleTabs()', 'TAB_CHEATS', 'PadPanel.tab(idx,'):
             self.assertIn(s, t)
 
     def test_menu(self):

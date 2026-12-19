@@ -21,3 +21,5 @@ mem_used	0x5600000
 # Use the host's adjustable presentation limiter without changing resolution or game code.
 fps_limit	60
 fps_limit_present	1
+# Built-in Atmosphère gameplay cheat suite (God Mode, Infinite HP/FP/Stamina, Flasks, Runes, One-Hit Kill).
+cheats	cheats/AE47A0F46AFA8322.txt

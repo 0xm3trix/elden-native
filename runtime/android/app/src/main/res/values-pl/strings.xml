@@ -21,20 +21,8 @@
     <string name="render_restart_note">Zmiana zadziała po ponownym uruchomieniu gry.</string>
     <string name="cheats_title">Kody</string>
     <string name="cheats_caution">Zmienione wartości zapisują się wraz z zapisem gry.</string>
-    <string name="cheats_on">Lista kodów w panelu w grze (Ogólne). Zmienione wartości zapisują się wraz z zapisem gry</string>
+    <string name="cheats_on">Lista kodów w panelu w grze. Zmienione wartości zapisują się wraz z zapisem gry</string>
     <string name="cheats_off">Brak kodów</string>
-    <string name="cheats_files_title">Pliki kodów</string>
-    <string name="cheats_files_note">Własny plik gry oraz pliki w formacie Atmosphère zaimportowane dla wersji tej gry</string>
-    <string name="cheats_shipped">%1$s (dołączony do aplikacji)</string>
-    <string name="cheats_shipped_missing">Własny plik gry: Przygotuj ponownie, aby dodać go do pakietu tej gry</string>
-    <string name="cheats_import_file">Importuj plik kodów…</string>
-    <string name="cheats_export">Eksportuj kody…</string>
-    <string name="cheats_import_zip">Importuj kody…</string>
-    <string name="cheats_remove">Usuń</string>
-    <string name="cheats_imported">Zaimportowano %1$s. Jego kody pojawią się w panelu w grze od następnego uruchomienia.</string>
-    <string name="cheats_refused">Nie zaimportowano: %1$s</string>
-    <string name="cheats_zip_done">Zaimportowano pliki kodów (%1$d) i przełączniki kodów.</string>
-    <string name="cheats_exported">Kody wyeksportowane.</string>
     <string name="settings_language_title">Język</string>
     <string name="settings_language_system">Domyślny systemu (%1$s)</string>
     <string name="common_about">Informacje</string>
@@ -290,7 +278,6 @@
     <string name="game_install_a_driver_zip_with">Zainstaluj zip ze sterownikiem (z meta.json)</string>
     <string name="game_instanced_draws">Rysowanie instancjonowane</string>
     <string name="game_internet_tailscale">Internet / Tailscale</string>
-    <string name="game_its_cheats_leave_the_in">Jego kody znikną z panelu w grze od następnego uruchomienia. Własny plik gry zostaje.</string>
     <string name="game_join_a_world_hosted_in">Dołącz do świata hostowanego w Recompia na komputerze. Wpisz adres IPv4 hosta oraz, dla Internet / Tailscale, jego kod pokoju.</string>
     <string name="game_keep_running">Działaj dalej</string>
     <string name="game_less_cpu_a_pass_on">Mniej CPU na przebieg w sterowniku Qualcomm</string>
@@ -622,12 +609,6 @@
     <string name="game_press_lr_hint">%1$s. Naciśnij L + R na każdym kontrolerze po kolei: pierwszy to gracz 1. A na dołączonym kontrolerze, gdy wszyscy są; B na graczu 1 anuluje.</string>
     <string name="game_player_n">Gracz %1$s</string>
     <string name="err_turn_on_all_files_access">Włącz dostęp do wszystkich plików dla: %1$s, potem uruchom grę ponownie.</string>
-    <plurals name="game_own_and_imported">
-        <item quantity="one">Własny plik gry i %1$d zaimportowany</item>
-        <item quantity="few">Własny plik gry i %1$d zaimportowane</item>
-        <item quantity="many">Własny plik gry i %1$d zaimportowanych</item>
-        <item quantity="other">Własny plik gry i %1$d zaimportowanego</item>
-    </plurals>
     <string name="err_save_still_working">Kopia lub przywracanie zapisu %1$s nadal trwa.</string>
     <string name="err_game_running_holds_save">%1$s działa (trzyma swój zapis): najpierw ją zatrzymaj (jej panel w grze › Zatrzymaj grę), a potem: %2$s. Gra może właśnie zapisywać.</string>
     <string name="err_no_save_yet">%1$s nie ma jeszcze zapisu: nie ma czego kopiować.</string>
