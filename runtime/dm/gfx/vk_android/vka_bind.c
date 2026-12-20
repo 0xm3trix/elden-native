@@ -137,8 +137,43 @@ static void c0_sample_rows(uint8_t *d, uint32_t samples) {
 }
 
 size_t vka_drv_size(int bank) { return bank == DMSH_PUSH_BANK ? DMSH_PUSH_SIZE : DMSH_DRV_SIZE; }
+static inline void c2_rows(uint8_t *dst, const uint64_t *src, int n, uint32_t tb, uint32_t sb) {
+    // Each handle occupies the first word of an eight-byte row. Write both words
+    // once and skip unpacking the texture and sampler IDs when neither needs rebasing.
+    if (!(tb | sb)) {
+        for (int i = 0; i < n; ++i) {
+            uint32_t row[2] = {(uint32_t)src[i], 0};
+            memcpy(dst + i * DMSH_C2_ROW, row, sizeof row);
+        }
+        return;
+    }
+    for (int i = 0; i < n; ++i) {
+        uint32_t h = (uint32_t)src[i], t = h & 0xfffffu, s = h >> 20;
+        uint32_t row[2] = {(t ? t - tb : 0u) | ((s ? s - sb : 0u) << 20), 0};
+        memcpy(dst + i * DMSH_C2_ROW, row, sizeof row);
+    }
+}
+
+static void c2_fill(const vka_bstate *s, int st, int pool, uint8_t *d) {
+    _Static_assert(DMSH_C2_ROW == 8 && DMSH_C2_IMG == DMSH_C2_TEX + 32 * DMSH_C2_ROW &&
+                   DMSH_C2_IMG + DMSH_C2_IMG_SLOTS * DMSH_C2_ROW <= DMSH_C2_SEPTEX, "c2 handle layout");
+    const int end = DMSH_C2_SAMP + DMSH_C2_ROW * DMSH_C2_SEP_SLOTS;
+    memset(d, 0, DMSH_C2_TEX);
+    memset(d + end, 0, DMSH_DRV_SIZE - end);
+    uint32_t tb = pool ? s->tex_base : 0, sb = pool ? s->samp_base : 0;
+    c2_rows(d + DMSH_C2_TEX, s->tex[st], DMSH_C2_TEX_SLOTS, tb, sb);
+    c2_rows(d + DMSH_C2_SEPTEX, s->tex[st] + DMSH_SEPTEX_SLOT0, DMSH_C2_SEP_SLOTS, tb, sb);
+    c2_rows(d + DMSH_C2_SAMP, s->samp[st], DMSH_C2_SEP_SLOTS, tb, sb);
+    // A nonzero image takes priority over the combined texture sharing its slot.
+    for (int i = 0; i < DMSH_C2_IMG_SLOTS; ++i) if (s->img[st][i]) {
+        uint32_t image = (uint32_t)s->img[st][i];
+        memcpy(d + DMSH_C2_IMG + i * DMSH_C2_ROW, &image, sizeof image);
+    }
+}
+
 void vka_drv_fill(const vka_bstate *s, int st, int bank, int pool, uint8_t *d) {
     if (bank == DMSH_PUSH_BANK) { memcpy(d, s->push[st == 5], DMSH_PUSH_SIZE); return; }
+    if (bank == 2) { c2_fill(s, st, pool, d); return; }
     memset(d, 0, DMSH_DRV_SIZE);
     if (bank == 0) {
         int base = c0_ssbo_base(st);
@@ -158,19 +193,6 @@ void vka_drv_fill(const vka_bstate *s, int st, int bank, int pool, uint8_t *d) {
                 memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r, &a, 8); memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r + 8, &n, 4);
             }
         }
-    } else if (bank == 2) {
-        // A shader that reads the pools indexes them with the IDs it reads, which are the bound pool's own: its c2 holds the handles as the game bound them, without the bases
-        int tb = pool ? s->tex_base : 0, sb = pool ? s->samp_base : 0;
-#define C2_LOCAL(h) ((uint32_t)((((h) & 0xfffff) ? ((h) & 0xfffff) - (uint64_t)tb : 0) | ((((h) >> 20) & 0xfff) ? ((((h) >> 20) & 0xfff) - (uint64_t)sb) << 20 : 0)))
-        const uint64_t *tx = s->tex[st], *im = s->img[st];
-        for (int r = 0; r < DMSH_C2_IMG_SLOTS; r++) { uint32_t ih = (uint32_t)im[r]; memcpy(d + DMSH_C2_IMG + DMSH_C2_ROW * r, &ih, 4); }
-        for (int r = 0; r < DMSH_C2_TEX_SLOTS; r++) {   // a combined slot past 31 is written when it is bound and the image slot it shares is not
-            if (r >= 32 && (!tx[r] || (r - 32 < DMSH_C2_IMG_SLOTS && im[r - 32]))) continue;
-            uint32_t v = C2_LOCAL(tx[r]); memcpy(d + DMSH_C2_TEX + DMSH_C2_ROW * r, &v, 4);
-        }
-        for (int r = 0; r < DMSH_C2_SEP_SLOTS; r++) { uint64_t h = tx[DMSH_SEPTEX_SLOT0 + r]; uint32_t v = C2_LOCAL(h); memcpy(d + DMSH_C2_SEPTEX + DMSH_C2_ROW * r, &v, 4); }
-        for (int r = 0; r < DMSH_C2_SEP_SLOTS; r++) { uint64_t h = s->samp[st][r]; uint32_t v = C2_LOCAL(h); memcpy(d + DMSH_C2_SAMP + DMSH_C2_ROW * r, &v, 4); }
-#undef C2_LOCAL
     }
 }
 

@@ -1018,6 +1018,72 @@ void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path) {
     fclose(f); LOG("DM_CTL: memdump %#llx: %llu of %llu bytes → %s", (unsigned long long)a, (unsigned long long)done, (unsigned long long)n, path);
 }
 // "cvari <main offset> <value>": the same for an int console variable
+
+
+
+// Called only from the Android frame boundary. Request preset changes through
+// the engine's own selector comparison, never write its active render records.
+#if defined(__ANDROID__)
+int dm_er_quality(uint8_t current[13], const uint8_t *set, int reset) {
+    // Gconfig source offset, record size and applied offset, in selector order.
+    static const struct { unsigned src, size, dst; } fields[13] = {
+        {0,8,0}, {0x28,2,8}, {0x32,7,0xa}, {0x58,12,0x14}, {0x94,20,0x20},
+        {0xf8,28,0x34}, {0x184,12,0x50}, {0x1c0,40,0x5c}, {0x288,1,0x84},
+        {0x290,28,0x88}, {0x31c,1,0xa4}, {0x321,3,0xa5}, {0x330,36,0xa8}
+    };
+    uint64_t base = 0, obj, vt;
+    for (int i = 0; i < g_nmod; ++i)
+        if (!strcmp(g_mod[i].name, "main") && !strcmp(g_mod[i].build_id, "ae47a0f46afa8322153bc8541855a908"))
+            base = (uint64_t)(uintptr_t)g_mod[i].base;
+    if (!base || !rd(base + 0xc6bfab0, &obj, 8) || (obj & 15) ||
+        !rd(obj, &vt, 8) || vt != base + 0x3f3a6c0) return 0;
+    // Keep the engine layout intact. The final selector (ray tracing) is never written.
+    struct { uint32_t last[14], requested[14]; uint64_t flags, table, applied; } h;
+    uint8_t rows[0x470], active[0xe8];
+    if (!rd(obj+0x13970, &h, sizeof h) || !rd(h.table, rows, sizeof rows) ||
+        !rd(h.applied, active, sizeof active)) return 0;
+    // The startup copy initializes the last record from row 3. Only
+    // after the first engine refresh does it match the requested row 0.
+    // Observe this marker without changing the hidden selector.
+    if (!reset && (h.requested[13] || h.last[13] || memcmp(active+0xcc, rows+0x3e4, 28))) return 0;
+    // main+1834a58 skips the per-frame copy of saved selectors when this
+    // byte is set. Only release a hold that this session acquired.
+    static uint64_t held;
+    if ((held && held != obj) || (uint8_t)h.flags != (held != 0)) return 0;
+    static uint8_t defaults[13];
+    uint8_t *hold = (uint8_t *)(uintptr_t)(obj + 0x139e0);
+    if (reset && held) set = defaults;
+    for (int k = 0; k < 13; ++k) {
+        unsigned v = h.requested[k];
+        if (v > 4 || (set && set[k] > 4)) return 0;
+        if (!reset && (h.last[k] != v ||
+            memcmp(active + fields[k].dst, rows + fields[k].src + fields[k].size*v, fields[k].size))) return 0;
+        current[k] = (uint8_t)v;
+    }
+    if (!set) return held ? 1 : 2; // distinguish overrides from original settings
+    if (!held) {
+        if (!memcmp(current, set, 13)) return 1;
+        memcpy(defaults, current, 13);
+        uint8_t zero = 0;
+        dm_guest_write_prepare(hold, 1);
+        if (!__atomic_compare_exchange_n(hold, &zero, 1, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) return 0;
+        held = obj;
+    }
+    for (int k = 0; k < 13; ++k) {
+        if (current[k] == set[k]) continue;
+        uint32_t *p = (uint32_t *)(uintptr_t)(obj + 0x139a8 + 4*k);
+        dm_guest_write_prepare(p, 4);
+        __atomic_store_n(p, set[k], __ATOMIC_RELEASE);
+    }
+    if (!memcmp(set, defaults, 13)) {
+        dm_guest_write_prepare(hold, 1);
+        __atomic_store_n(hold, 0, __ATOMIC_RELEASE);
+        held = 0;
+    }
+    return 1;
+}
+#endif
+
 void dm_ctl_cvar_i32(uint64_t off, int32_t v) {
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) {
         uint64_t obj; if (!rd((uint64_t)(uintptr_t)(g_mod[i].base + off + 0x10), &obj, sizeof obj) || !obj) { LOG("DM_CTL: cvari main+%#llx: no value pointer yet", (unsigned long long)off); return; }

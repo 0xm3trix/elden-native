@@ -547,6 +547,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private String settingsEnv(String id, List<String> env) {
         if (EldenResolution.supports(id)) {
+            String graphics = EldenGraphics.read(this, id);
+            if (!graphics.isEmpty()) env.add("DM_ER_GRAPHICS=" + EldenGraphics.indices(graphics));
             if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
             for (EldenResolution r : EldenResolution.values()) {
                 int selected = Prefs.resChoice(this, id, r);

@@ -10,6 +10,10 @@
 !/build-standalone.py
 !/build.ps1
 !/frame-report.py
+!/engine_graphics.py
+!/test_engine_graphics.py
+!/test_frame_report.py
+!/test_gpu_steps.py
 !/gpu-steps.py
 !/pool_report.py
 !/scan_shaders.py

@@ -1,4 +1,4 @@
-"""Run the production encoder ring and futex handshake on Linux; mock only driver calls and AArch64 WFE.
+"""Run the production encoder ring and futex handshake on Linux; stub driver calls, Android hooks and AArch64 instructions.
 
 By Nociif, from 71f6a73a on branch fix/mkw of inazuma2k8/BananaNative, without its DM_VK_ENC_WAKE part (not in this change).
 """
@@ -49,19 +49,47 @@ class EncoderWait(unittest.TestCase):
         #include <time.h>
         #include <unistd.h>
         typedef void *VkCommandBuffer;
-        enum { E_WRAP = 0, E_CALL = 1 };
+        enum { E_WRAP = 0, E_CALL = 1, E_vkCmdPipelineBarrier, E_N };
         #define VRED(...) do { fprintf(stderr, __VA_ARGS__); abort(); } while (0)
         static void vka_perf_thread(int nice) { (void)nice; }
         '''
+        counters = src[src.index("static _Atomic uint32_t g_tail_every"):src.index("#define ENC_NAME")]
+        counters += src[src.index("#define KADD("):start]
         driver = r'''
-        static uint64_t expected;
+        static void vka_fp_host(const char *tag) { (void)tag; }
+        static void crash_note(void *addr) { (void)addr; }
+        static void dm_fault_explain_register(void (*fn)(void *)) { (void)fn; }
+        static uint64_t enc_cnt(void) { return mono_ns(); }
+        static uint64_t expected, barriers;
+
         static void run(const hdr *r) {
+            if (r->id == E_vkCmdPipelineBarrier) { ++barriers; return; }
             const uint64_t *p = (const uint64_t *)(r + 1);
             assert(r->id == E_CALL && p[0] == expected++);
             for (unsigned i = 1; i < (r->size - sizeof *r) / sizeof *p; ++i)
                 assert(p[i] == (p[0] ^ (UINT64_C(0x8123987654321000) + i)));
         }
         '''
+        batch = r'''
+        #define VKAPI_CALL
+        typedef unsigned VkPipelineStageFlags, VkDependencyFlags;
+        enum { VK_PIPELINE_STAGE_ALL_COMMANDS_BIT = 1, VK_ACCESS_MEMORY_WRITE_BIT = 2,
+               VK_ACCESS_MEMORY_READ_BIT = 4, VK_STRUCTURE_TYPE_MEMORY_BARRIER = 8 };
+        typedef struct { unsigned sType; void *pNext; unsigned srcAccessMask, dstAccessMask; }
+            VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryBarrier;
+        static void vka_enc_sync(void);
+        #define VK_NULL_HANDLE NULL
+        #define VKA_ENV(name, fallback) 1
+        static struct {
+            void (*vkCmdPipelineBarrier)(VkCommandBuffer, unsigned, unsigned, unsigned,
+                uint32_t, const VkMemoryBarrier *, uint32_t, const VkBufferMemoryBarrier *,
+                uint32_t, const VkImageMemoryBarrier *);
+        } R;
+        '''
+        batch += src[src.index("#define CB_FIELD"):src.index("} r_bar;") + len("} r_bar;")]
+        batch += "\n" + src[src.index("static inline int mine("):src.index("static void VKAPI_CALL e_vkCmdCopyBuffer(")]
+        batch += src[src.index("static void er_finish_batch("):src.index("// The replay thread starts recording cb")]
+        batch += src[src.index("void vka_enc_stop(void) {"):src.index("uint64_t vka_enc_total(void) {")]
         post = r'''
         static void idle(void) {
             uint64_t t0 = mono_ns();
@@ -80,6 +108,35 @@ class EncoderWait(unittest.TestCase):
         }
         int main(void) {
             g_ring = malloc(RING); assert(g_ring);
+            // Start at the last header in the ring. The first barrier needs wrap padding.
+            VkCommandBuffer cb = g_ring;
+            atomic_store(&g_ecb, cb);
+            uint64_t origin = RING - sizeof(hdr);
+            g_ph = g_pub = origin;
+            atomic_store(&g_tail, origin);
+            atomic_store(&g_head, origin);
+            VkMemoryBarrier m = {8, NULL, 2, 6};
+            #define BAR() e_vkCmdPipelineBarrier(cb, 1, 1, 0, 1, &m, 0, NULL, 0, NULL)
+            assert(!er_full_barrier(1, 1, 1, 1, &m, 0, 0));
+            assert(!er_full_barrier(1, 1, 0, 1, &m, 1, 0));
+            assert(!er_full_barrier(1, 1, 0, 1, &m, 0, 1));
+            assert(!er_full_barrier(1, 2, 0, 1, &m, 0, 0));
+            assert(!er_full_barrier(1, 1, 0, 0, NULL, 0, 0));
+            m.pNext = cb; assert(!er_full_barrier(1, 1, 0, 1, &m, 0, 0)); m.pNext = NULL;
+            g_er_batch = 3;
+            BAR(); BAR(); m.dstAccessMask = 4; BAR(); m.dstAccessMask = 6; BAR();
+            assert(g_ph > RING);
+            atomic_store(&g_tail, origin - 8);
+            er_finish_batch(); assert(!barriers);
+            atomic_store(&g_tail, origin);
+            er_finish_batch(); vka_enc_sync();
+            assert(barriers == 3 && g_ph == origin && g_pub == origin);
+            assert(atomic_load(&g_head) == origin && atomic_load(&g_tail) == origin);
+            g_er_batch = 0;
+            BAR(); BAR(); er_finish_batch(); vka_enc_sync(); assert(barriers == 5);
+            g_ph = g_pub = 0;
+            atomic_store(&g_tail, 0);
+            atomic_store(&g_head, 0);
             pthread_t th; assert(!pthread_create(&th, NULL, enc_main, NULL));
             idle();
             // A 200 us deadline cannot turn into 64 event-stream wakes.
@@ -87,13 +144,25 @@ class EncoderWait(unittest.TestCase):
             atomic_store_explicit(&g_spin_ns, 0, memory_order_relaxed);
             unsigned before = atomic_load(&monitor_waits);
             // A record below the normal batch threshold must be forced out by sync.
-            record(0); assert(atomic_load(&g_head) == 0);
+            g_er_batch = 3;
+            BAR(); record(0); BAR(); er_finish_batch();
+            assert(atomic_load(&g_head) == 0 && barriers == 5 && expected == 0);
             wait_tail(g_ph); idle();
             assert(atomic_load(&monitor_waits) == before);
+            assert(barriers == 7 && expected == 1);
             // Wake a sleeping consumer with a run of batches; the flush at the wait stays mandatory.
             uint64_t seq = 1;
             for (; seq < 500; seq++) record(seq);
             wait_tail(g_ph); idle();
+            // Publishing the end of a batch should park the worker there
+            // even with a long spin deadline. A subsequent batch wakes it.
+            atomic_store(&g_spin_ns, 100000000);
+            record(seq++);
+            atomic_store(&g_park_at, g_ph);
+            before = atomic_load(&monitor_waits);
+            wait_tail(g_ph); idle();
+            assert(atomic_load(&monitor_waits) == before);
+            atomic_store(&g_spin_ns, 0);
             // Many transitions between idle, publishing, and producer tail waits.
             g_batch = 0;
             for (; seq < 20000; seq++) {
@@ -107,6 +176,33 @@ class EncoderWait(unittest.TestCase):
             for (; seq < 250000; seq++) record(seq);
             wait_tail(g_ph); idle();
             assert(atomic_load(&g_tail) == g_ph && expected == seq && g_ph > RING * 4);
+            // Alternate live flags while a real consumer drains published records.
+            // Ordinary barriers may finish inline, callbacks must go to the worker.
+            g_batch = 4096;
+            uint64_t want = barriers;
+            for (unsigned j = 0; j < 4096; ++j) {
+                atomic_store(&g_ecb, cb);
+                g_er_batch = j % 4;
+                uint64_t last_head = atomic_load(&g_head);
+                BAR(); BAR(); want += (g_er_batch & 1) ? 1 : 2;
+                if (j % 7 == 0) {
+                    record(seq++); BAR(); want++;
+                }
+                if (j % 13 == 0) {
+                    vka_enc_sync(); BAR(); want++;
+                }
+                if (j % 17 == 0) {
+                    m.dstAccessMask = 4;
+                    for (int k = 0; k < 60; ++k) BAR();
+                    m.dstAccessMask = 6; want += 60;
+                }
+                vka_enc_stop();
+                assert(!atomic_load(&g_ecb) && !g_full_end);
+                assert(expected == seq && barriers == want);
+                assert(g_ph == atomic_load(&g_head) && g_ph == atomic_load(&g_tail));
+                if (j % 7 && j % 13 && j % 17)
+                    assert((last_head == g_ph) == !!(g_er_batch & 2));
+            }
             puts("production ring: deadlines, zero spin, sleep/wake, flush, capacity and wrap passed");
             return 0;
         }
@@ -114,7 +210,7 @@ class EncoderWait(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "encoder.c"
             binary = Path(tmp) / "encoder"
-            source.write_text(pre + ring + driver + worker + post)
+            source.write_text(pre + ring + counters + driver + worker + batch + post)
             subprocess.run(["cc", "-O2", "-g", "-std=c11", "-Wall", "-Wextra",
                             "-Wno-unused-function", "-Wno-unused-variable", "-Werror",
                             "-pthread", "-fsanitize=address,undefined", str(source), "-o", str(binary)], check=True)

@@ -185,6 +185,12 @@ static void thermal_init(void) {
     thermal_status = (int (*)(void *))dlsym(h, "AThermal_getCurrentThermalStatus");
     thermal_headroom = (float (*)(void *, int))dlsym(h, "AThermal_getThermalHeadroom");
 }
+#include "vka_er_load.h"
+static _Atomic uint64_t er_warm_deadline;
+int vka_er_warm(void) {
+    return atomic_load_explicit(&er_warm_deadline, memory_order_relaxed) > now_ns();
+}
+
 // The presentation and profiling threads share one manager. Only profiling requests headroom.
 int vka_thermal(float *headroom) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
@@ -270,6 +276,10 @@ static void pace_tick(double period_s) {
     char itv[96], cpus[160], gpus[48]; vkpace_intervals(&P, itv, sizeof itv); pace_cpu(cpus, sizeof cpus); pace_gpu(gpus, sizeof gpus);
     int fl = -1, flr = 0; const char *fk = vka_floor_state(&fl, &flr); int wfps = 0; double hz = 0; vka_present_rates(&wfps, &hz);
     float head; int th = vka_thermal(&head);
+    if (V.er_a740) {
+        uint64_t previous = atomic_load_explicit(&er_warm_deadline, memory_order_relaxed);
+        atomic_store_explicit(&er_warm_deadline, er_warm_until(previous, now, head), memory_order_relaxed);
+    }
     int pct = H.report2 && H.wd_create && H.wd_gpu && VKA_ENV("DM_VK_ADPF_GPU", 1) ? span_pct() : 0;
     pthread_mutex_lock(&g_mu); int have = g_state > 0 && g_s; int64_t tg = g_target; pthread_mutex_unlock(&g_mu);   // (other threads join the session under g_mu)
     char adpf[64]; if (!have) snprintf(adpf, sizeof adpf, "no session"); else if (pct) snprintf(adpf, sizeof adpf, "span against %.1f ms", tg / 1e6); else snprintf(adpf, sizeof adpf, "present period against %.1f ms", tg / 1e6);

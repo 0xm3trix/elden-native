@@ -68,6 +68,10 @@ static uint64_t mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 // returns only at the kernel's event stream tick (10 kHz), so a count of wakes is a count of 100 us ticks. A thread on WFE still runs: it counts as CPU time, keeps its core
 // out of idle and looks busy to the frequency governor
 static _Atomic uint64_t g_spin_ns = 200000;
+// Exact byte position of a submission ending. A stale hint can only change
+// how long the consumer spins. Head/tail and the futex protocol still decide
+// when work is available and when a drained command buffer can be submitted.
+static _Atomic uint64_t g_park_at = UINT64_MAX;
 static inline int spin_over(uint64_t t0) { return mono_ns() - t0 >= atomic_load_explicit(&g_spin_ns, memory_order_relaxed); }   // checked before each wait: 0 goes straight to the futex
 
 // The producer waits until the consumer's tail reaches at least `want` (spinning a little, then on the futex)
@@ -117,6 +121,8 @@ static void *rec_alloc(uint32_t id, size_t n) {
 // Calls are handed over in batches of DM_VK_ENC_BATCH bytes (default 4096; 0 = each call), and at once at every wait, sync, part switch and stop: each store to the
 // head wakes the encoder from WFE, and a frame makes ~45,000 calls. One wake a call kept the encoder thread busy on a prime core between calls (profile p2: 70 % of its
 // cycles in its own loop: power and heat). Nothing reaches the GPU before a part's submit, which flushes, so the batch only delays when the encoder starts on a call
+static int g_er_batch;
+static uint64_t g_full_end;  // producer position after the last ordinary full barrier
 static uint64_t g_pub;        // the head published last
 static uint32_t g_batch = 4096;
 static uint64_t g_n_total;   // every call recorded, never reset (vka_enc_total: the instanced runs' "nothing recorded in between")
@@ -157,15 +163,28 @@ static inline uint8_t *cpy(uint8_t **at, const void *src, size_t n) { uint8_t *d
 #define DIRECT(f, ...) do { if (!mine(cb)) { R.f(__VA_ARGS__); return; } } while (0)
 #define FALLBACK(f, ...) do { g_n_direct++; g_n_total++; vka_enc_sync(); R.f(__VA_ARGS__); return; } while (0)
 
+// Only identical global memory dependencies can fold. A record advances g_ph,
+// and a sync invalidates the marker before direct driver calls or buffer reuse.
+static inline int er_full_barrier(VkPipelineStageFlags s, VkPipelineStageFlags d,
+                                 VkDependencyFlags f, uint32_t nm, const VkMemoryBarrier *m,
+                                 uint32_t nb, uint32_t ni) {
+    return !nb && !ni && nm == 1 && !f && s == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && d == s &&
+           m->sType == VK_STRUCTURE_TYPE_MEMORY_BARRIER && !m->pNext &&
+           m->srcAccessMask == VK_ACCESS_MEMORY_WRITE_BIT &&
+           m->dstAccessMask == (VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+}
 static void VKAPI_CALL e_vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStageFlags s, VkPipelineStageFlags d, VkDependencyFlags f, uint32_t nm, const VkMemoryBarrier *m, uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i) {
     DIRECT(vkCmdPipelineBarrier, cb, s, d, f, nm, m, nb, b, ni, i);
     for (uint32_t k = 0; k < nm; k++) if (m[k].pNext) FALLBACK(vkCmdPipelineBarrier, cb, s, d, f, nm, m, nb, b, ni, i);
     for (uint32_t k = 0; k < nb; k++) if (b[k].pNext) FALLBACK(vkCmdPipelineBarrier, cb, s, d, f, nm, m, nb, b, ni, i);
     for (uint32_t k = 0; k < ni; k++) if (i[k].pNext) FALLBACK(vkCmdPipelineBarrier, cb, s, d, f, nm, m, nb, b, ni, i);
+    int full = (g_er_batch & 1) && er_full_barrier(s, d, f, nm, m, nb, ni);
+    if (full && g_full_end && g_full_end == g_ph) return;
     BEGIN(r_bar, E_vkCmdPipelineBarrier, A8(nm * sizeof *m) + A8(nb * sizeof *b) + A8(ni * sizeof *i));
     r->s = s; r->d = d; r->f = f; r->nm = nm; r->nb = nb; r->ni = ni;
     r->m = (void *)cpy(&at, m, nm * sizeof *m); r->b = (void *)cpy(&at, b, nb * sizeof *b); r->i = (void *)cpy(&at, i, ni * sizeof *i);
     END();
+    if (full) g_full_end = g_ph;
 }
 static void VKAPI_CALL e_vkCmdCopyBuffer(VkCommandBuffer cb, VkBuffer s, VkBuffer d, uint32_t n, const VkBufferCopy *rg) {
     DIRECT(vkCmdCopyBuffer, cb, s, d, n, rg);
@@ -476,7 +495,7 @@ static void *enc_main(void *arg) {
             // Empty: spin while the replay thread is recording (its next call comes within microseconds), then sleep until a call comes
             for (uint64_t t0 = mono_ns();;) {
                 h = atomic_load_explicit(&g_head, memory_order_acquire); if (h != t) break;
-                if (spin_over(t0)) break;
+                if (atomic_load_explicit(&g_park_at, memory_order_relaxed) == t || spin_over(t0)) break;
                 wait_change(&g_head, t);
             }
             if (h == t) {
@@ -527,7 +546,26 @@ static int up(void) {
     VLOG("command encoder: the replay thread's Vulkan commands are recorded on a thread of their own (DM_VK_ENC=0: on the replay thread)");
     return 1;
 }
+// The consumer cannot see bytes beyond g_pub. Acquire its completion before
+// touching the same command pool. Keep callbacks on the encoder, including
+// part submits. Validate the entire suffix before executing any of it.
+static void er_finish_batch(void) {
+    if (g_ph <= g_pub || g_ph - g_pub > 4096 ||
+        g_pub != atomic_load_explicit(&g_tail, memory_order_acquire)) return;
+    for (uint64_t p = g_pub; p < g_ph;) {
+        const hdr *r = (const hdr *)(g_ring + p % RING);
+        if (r->id == E_CALL) return;
+        p += r->size;
+    }
+    for (uint64_t p = g_pub; p < g_ph;) {
+        const hdr *r = (const hdr *)(g_ring + p % RING);
+        if (r->id != E_WRAP) run(r);
+        p += r->size;
+    }
+    g_ph = g_pub;  // discard only the unpublished bytes, leaving both shared cursors intact
+}
 void vka_enc_sync(void) {
+    g_full_end = 0;
     flush_pub();
     if (g_ph != atomic_load_explicit(&g_tail, memory_order_acquire)) wait_tail(g_ph);
 }
@@ -539,11 +577,17 @@ void vka_enc_start(VkCommandBuffer cb) {
     { int bt = VKA_ENV("DM_VK_ENC_BATCH", 4096); g_batch = bt < 0 ? 0 : bt > (1 << 20) ? (1 << 20) : (uint32_t)bt; }   // live: from this submission
     { int us = VKA_ENV("DM_VK_ENC_SPIN", 200); atomic_store_explicit(&g_spin_ns, (uint64_t)(us < 0 ? 0 : us > 100000 ? 100000 : us) * 1000, memory_order_relaxed); }   // live: from this submission
     { int tb = VKA_ENV("DM_VK_ENC_TAIL", 16384); atomic_store_explicit(&g_tail_every, tb <= 0 ? 0 : tb > (1 << 20) ? (1u << 20) : (uint32_t)tb, memory_order_relaxed); }   // live: from this submission
+    g_er_batch = V.er_a740 ? VKA_ENV("DM_ER_ENC_BATCH", 0) : 0;
     atomic_store(&g_ecb, cb);
 }
 // Before vkEndCommandBuffer, a submit, or any other use of the command buffer or its pool: every call made
 void vka_enc_stop(void) {
     if (!atomic_load_explicit(&g_ecb, memory_order_relaxed)) return;
+    if (g_er_batch & 2) er_finish_batch();
+    // Publish the end hint before the final batch. There is no more work
+    // for this command buffer until replay submits it and starts a new one.
+    if (VKA_ENV("DM_ER_ENC_PARK", V.er_a740))
+        atomic_store_explicit(&g_park_at, g_ph, memory_order_relaxed);
     vka_enc_sync();
     atomic_store(&g_ecb, VK_NULL_HANDLE);
 }

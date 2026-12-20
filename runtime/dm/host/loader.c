@@ -854,10 +854,39 @@ static void elden_cutscene_guard(module_t *m) {
     LOG("ER cutscene: single and paired object guards active");
 }
 
+// Select one Gconfig row at startup and when settings are reapplied. Leave the source
+// presets and the game's persistent settings alone. See engine_graphics.py.
+static void elden_quality_trial(module_t *m) {
+    const char *key = getenv("DM_ER_QUALITY_TRIAL");
+    if (!key || !*key || strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908")) return;
+    static const struct { const char *key; size_t offset; uint32_t load; size_t refresh; uint32_t reload; } trials[] = {
+        {"shadow", 0x2c8f7b8, 0xb94016ec, 0x2c90c4c, 0xb9404e8d},
+        {"ssao", 0x2c8f754, 0xb9400aea, 0x2c90bec, 0xb940428b},
+        {"volume", 0x2c8f8b0, 0xb94032eb, 0x2c90d3c, 0xb9406a8c},
+        {"reflection", 0x2c8f848, 0xb94026eb, 0x2c90cd4, 0xb9405e8c},
+    };
+    for (size_t i = 0; i < sizeof trials / sizeof trials[0]; ++i) {
+        if (strcmp(key, trials[i].key)) continue;
+        size_t off = trials[i].offset;
+        if (m->file_image_len < off + 4 || m->file_image_len < trials[i].refresh + 4) return;
+        uint32_t *p = (uint32_t *)(m->base + off);
+        uint32_t *r = (uint32_t *)(m->base + trials[i].refresh);
+        if (*p != trials[i].load || *r != trials[i].reload) {
+            LOG("ER quality: unexpected %s instruction, keeping defaults", key);
+            return;
+        }
+        *p = 0x52800040u | (*p & 31u); // mov Wd, #2
+        *r = 0x52800040u | (*r & 31u);
+        LOG("ER quality: %s startup row 2 and refresh", key);
+        return;
+    }
+}
+
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     elden_resolution(m);
     elden_timing(m);
+    elden_quality_trial(m);
     elden_pool_trial(m);
     elden_cutscene_guard(m);
     const char *e = getenv("DM_WINDOW_SIZE");

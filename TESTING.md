@@ -369,3 +369,262 @@ Run the standalone build on a Mali device using System. Keep the readiness repor
 - With `gpu.vendor=0x13b5` and `feature.textureCompressionBC=0`, look for `MaliBridge compatibility layer active` and actual BC decode messages. Native BC devices and Turnip should skip the layer.
 - When placed maps and opaque FD export fail, look for `memory.fdAlias=1` with an Android hardware buffer probe and `exported alias GPU probe: coherent both ways`. A failed probe is a compatibility failure.
 - Check the title screen and a populated outdoor scene for missing textures and memory pressure. Direct decoding uses more RAM. Use `DM_VK_MALIBRIDGE=0` for a baseline run with the same driver.
+
+### Liurnia attachment selection trial
+
+On Turnip with DM_ER_TRIM enabled, use ctl.txt to switch DM_ER_PASS_PLAN between 0 (baseline) and 1 (experimental). The trial keeps a prefix of the six color targets based on pending clears, shader outputs and channel masks. A later write beyond the prefix starts another pass. Check the "ER pass plan per frame" log over a full 300-frame interval. Omitted slots count attachment bindings, not measured memory traffic.
+
+REDMAGIC NX809J, stationary in Liurnia, 60 FPS selected, frame generation off, unchanged resolution. Six 112-frame captures with GPU profiling off, in order.
+
+| Plan | FPS | GPU ms | Passes/frame |
+| --- | ---: | ---: | ---: |
+| Off | 30.01 | 24.96 | 180.94 |
+| On | 32.62 | 25.48 | 181.72 |
+| On | 32.85 | 25.47 | 182.33 |
+| Off | 33.02 | 25.40 | 181.31 |
+| Off | 33.19 | 25.33 | 181.30 |
+| On | 32.81 | 25.40 | 182.25 |
+
+The initial baseline remained at 30 FPS. Later baselines reached 33 FPS. The trial reopened about two trimmed passes per frame, adding roughly one pass over baseline. No GPU time saving was established. Leave the switch off. The next test should track which draws read each attachment of the repeated 1920x868 dual-color passes before changing synchronization.
+
+### POCO 23113RKC6G renderer trials, 19 December 2026
+
+Use the 0.27 local build, Turnip 27.0.0 R2 on Adreno 740, 1920x864 widescreen output, dynamic 3D resolution, SGSR1 and native frames. The display reported 120 Hz. Keep the camera still. Changing weather, loading, clock limits and the thermal state affect the results.
+
+The control line `limit 60` uses the same runtime limiter as the performance panel without saving a preference. Restore the original cap after the run. It accepts integer limits from 5 to 60. Low limits are only for idle intervals between captures. Do not include those frames in measurements. Use `capture 64` after warming up and alternate test order. Wait for `ctl: capture done` before the next change. The capture ring holds at most 112 reported frames. Leave the GPU step profiler off while measuring frame times.
+
+- `DM_ER_LOAD_FLOOR=1` lets Android control the clock on a light scene after 45 light frames. In the POCO log, KGSL switched to 0% at frame 49 and restored the requested floor during loading. It also released the constraint when Android reported thermal status 3. The percentage is the constraint sent to the driver, not a measurement of clock speed or power.
+- `DM_ER_ENC_PARK=1` asks the encoder to go directly to its normal sleep path after the last batch in a submission. Compare the replay and encoder CPU times together. For short captures, use the change in each thread's schedstat runtime divided by the elapsed sampling interval. The 5-second pace logs can straddle setting changes.
+- `DM_ER_MASK_SPLIT=12` lets the renderer submit a long geometry pass once 12 consecutive draws have masked color slots 3 through 5 after the first 256 draws in that part. The existing trim path then opens a three-color pass. Keep `DM_ER_PASS_PLAN=0` to isolate this experiment. Check `DM_VK_PARTLOG=1` separately to confirm when a split occurs.
+
+In the first 30 FPS test, 180 frames per setting, the existing 600-draw threshold averaged 27.75 ms of GPU work. A fixed 350-draw split averaged 26.97 ms and removing the mid-pass split averaged 27.31 ms. The output rate stayed close to the cap.
+
+The new submission policy was tested in Limgrave at a temporary 60 FPS limit with the encoder change off. Captures used 56 frames in baseline/test/test/baseline order and 40 frames in the reverse order. All eight captures had zero skipped draws. The phone was already warm. The camera stayed still while the scene continued to animate.
+
+| Submission policy | Frames | Native FPS | GPU ms | Recording ms | Frame p95 ms | Draws/frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Existing | 192 | 25.91 | 33.01 | 37.40 | 42.12 | 1037 |
+| Masked run of 12 | 192 | 27.50 | 32.35 | 34.77 | 41.19 | 1030 |
+
+Both tables use the nearest-rank p95 from `frame-report.py`. Frames over 40 ms fell from 30 to 17 in the 192-frame samples. Run `python -m unittest test_frame_report` to check grouping by cap and exclusion of incomplete, out-of-order and mixed-setting captures.
+
+Recording includes waits and overlaps GPU work. A separate 256-frame test of encoder parking alone averaged 25.86 FPS off and 25.87 on. The encoder and replay threads together occupied 0.560 CPU cores off and 0.532 on. These short tests do not establish a temperature change, battery saving or sustained FPS over a long session.
+
+The local build enables the masked split, end-of-submission encoder sleep and load-based KGSL floor by default only for Elden Ring on Turnip Adreno 740. On the POCO, the part log showed the first split after 279 to 291 draws. Two further 160-frame comparisons switched the split and encoder sleep together at a temporary 60 FPS cap. Each row compares two 40-frame captures per setting in the same launch.
+
+| Build | Capture order | Baseline FPS | Enabled FPS | Baseline / enabled GPU ms | Baseline / enabled p95 frame ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Renderer | On, off, off, on | 25.58 | 27.21 | 33.04 / 33.01 | 46.83 / 41.55 |
+| Renderer and overlay | Off, on, on, off | 25.76 | 27.82 | 33.29 / 32.08 | 41.33 / 41.68 |
+
+The runs had no skipped draws. Thermal status reached 3 in both final capture windows and the clock policy released the floor. The average FPS improvement repeated, but the tail latency varied. The two launches cannot isolate an FPS gain from the overlay change.
+
+For the Mobile layout, compare Android UI frames using `dumpsys gfxinfo dev.eldennative.android:game` before and after a stationary interval. This counter measures the controls layer separately from native game presents. On the paused title screen, about seven seconds produced 176 UI frames before and zero after. The POCO remained awake. During heavy gameplay, the overlay produced 69 frames in 5.14 seconds with no touches. Watch that input still redraws immediately and that resuming restarts the gold effects. Motion uses elapsed time, with a longer gap between decorative frames when average GPU time reaches 22 ms and the usual interval restored below 16 ms.
+
+At a 60 FPS cap, two 48-frame captures on each side of a clock-floor comparison averaged 27.26 FPS with the governor and 27.25 FPS with the maximum clock requested. In the updated 740 profile, a headroom reading of 0.85 releases the clock request early. The request may return below 0.80. The existing profiler supplies this reading, so the renderer makes no additional headroom queries. Missing samples expire after 15 seconds. Android thermal status and GPU busy time still apply independently.
+
+A subsequent shorter smoke test started with a cooler phone. It showed the governor taking over at frame 1021 with thermal status 0. The first 60 frames measured after loading at the saved 30 FPS cap averaged 22.59 FPS. The subsequent 60 frames at the temporary 60 FPS limit averaged 30.15 FPS. Treat these as different loading phases. Use `python frame-report.py <log>` to separate the active limits and exclude captures with missing frame records.
+
+With partial descriptor pushes enabled separately, the driver received 41% of the descriptors in affected pushes. The comparison ended early at the temperature guard and did not establish an FPS improvement. Leave `DM_VK_PUSH_DELTA` off. The push-key cache now rotates three fixed buffers, one each for graphics, compute and the key being assembled. The old and new functions agreed for 150,000 generated calls under AddressSanitizer and UndefinedBehaviorSanitizer, including full pushes, skips, partial updates and command-buffer invalidation.
+
+On the POCO, the isolated 32-descriptor benchmark took 81.2 ns per call before buffer rotation and 62.1 ns after. This measures CPU time in the cache routine alone. In the descriptor cache build, a 96-frame Limgrave check with the saved 30 FPS limit averaged 29.58 FPS and 27.81 ms of GPU time. Frame p95 was 38.99 ms with three frames over 40 ms, 1,122 draws per frame on average and zero skipped draws. This short check verifies the restored settings and rendering path. It does not measure sustained thermal performance.
+
+The next build writes complete eight-byte c2 texture and sampler rows in one pass, keeping image priority at shared slots. It skips unpacking handles when both pool offsets are zero. On the POCO, 30,000 generated inputs matched the previous c2 logic byte for byte. The same comparison passed under AddressSanitizer and UndefinedBehaviorSanitizer. The isolated Android test took about 43 ns with zero offsets and 169 ns with both offsets active, down from about 471 ns. These CPU timings exclude GPU execution.
+
+With this change installed, another 96-frame Limgrave check at the saved 30 FPS limit averaged 29.75 FPS and 27.99 ms of GPU time. Frame p95 was 33.54 ms with two frames over 40 ms and no skipped draws. The two capped runs are smoke tests. They do not isolate an FPS change from c2 handling.
+
+### POCO Vulkan shader checks, 19 December 2026
+
+The Turnip Adreno 740 profile for Tarnished Edition now simplifies arithmetic in private vertex and fragment module copies at load time. It replaces a component index only when all 32 bits are known and a same-type literal already exists. A separate matcher recognizes the translated division sequence for strides 13 and 17. The library on disk stays unchanged. The driver can compile new pipelines on first use. Set `DM_ER_SHADER_MATH=0` before launch for the original path. Supplying `DM_VK_SPV_OVERRIDE` also disables both passes.
+
+On the local shader library, 29,349 of 30,218 vertex and fragment modules changed. All changed modules passed `spirv-val --target-env vulkan1.3` and a second application made no further changes. Run `t_android_er_pass` for the synthetic matching, rejection and bit propagation tests. Run `python -m unittest test_gpu_steps test_frame_report` for the analysis scripts. Use `python gpu-steps.py LOG --areas` to group bounded and full render areas. The percentages describe render area coverage only.
+
+#### Stationary Limgrave comparison
+
+The POCO used Turnip 27.0.0 R2, the same dynamic resolution setting and 1920?864 output, a 120 Hz panel, a temporary 60 FPS limit and no frame generation. The in-process test build warmed shader variants and switched between them without restarting the level. One run used the modified shaders first and last. The second reversed the order. Each run captured four 36-frame blocks. Both completed without skipped draws. The final implementation selects the shader path at device startup.
+
+| Shader path | Frames | Native FPS | Mean GPU time | Frame time p95 | Frames over 40 ms | Mean draws |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 144 | 30.05 | 26.56 ms | 41.44 ms | 11 | 1,102 |
+| Simplified | 144 | 31.42 | 23.67 ms | 42.08 ms | 14 | 1,107 |
+
+GPU time fell 10.9% and throughput rose 4.5% in these short samples. Frame time p95 increased by 0.64 ms. These tests do not establish a sustained FPS or temperature change. Thermal limits, weather, pipeline warmup and dynamic resolution can all affect comparisons. Two separate checks of the startup path at the saved 30 FPS cap each averaged 30.00 FPS over 96 frames. The first recorded 25.35 ms GPU time and 33.60 ms frame time p95. The final APK recorded 26.55 ms GPU time and 33.51 ms frame time p95. Neither sample had skipped draws or frames over 40 ms. The first launch had extra driver compilation and some skipped draws during loading before capture.
+
+The 16-slot submission trial reduced recording waits but increased frames over 40 ms from 8 to 26 in 136 frames per setting. The 12-slot default stays in place. Pass merging, bounded render areas, depth store changes, descriptor templates, presentation waits and extra row-index sharing showed no consistent benefit in these trials and are excluded from the build.
+
+### Stage 5 and initial stage 6 measurements, 20 December 2026
+
+Local dual-edition 0.29 build on POCO 23113RKC6G, Switch 2 in stationary Limgrave. Turnip R2, 120 Hz display, 1920x864 output, 60 timing, frame generation off. The renderer keeps 12 slots. Android UI changes from the paused 0.27 branch were excluded. No stock comparison in this run.
+
+Use ctl capture 96 and frame-report.py. The new optional columns measure slot reuse (including fence handling), memory joins, submit lock acquisition, driver submission and time holding the queue lock in vkQueuePresentKHR. These are cumulative counter deltas across overlapping threads. They can include work from adjacent frames and do not add up to frame time. The last timing column averages frames above 40 ms.
+
+| Cap | Frames | Native FPS | GPU ms | Frame p95 ms | Over 40 ms | Slot ms | Lock ms | Present ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 30 | 384 | 30.02 | 26.48 | 37.09 | 4 | 14.57 | 2.79 | 3.94 |
+| 60 | 384 | 30.33 | 25.50 | 38.19 | 11 | 16.14 | 7.39 | 5.75 |
+
+Order 30/60/60/30 then 60/30/30/60. Zero skipped draws. Exclude the later 72-frame warmup before profiling. On the 11 slow frames at 60 the slot and lock means were 20.93 and 9.05 ms. These waits may reflect GPU backpressure.
+
+Separate DM_VK_GPUPROF_LIST=1 and DM_VK_GPUPROF=12 run over 21 frames. The 4096 square depth step took 2.163 ms. Full-resolution six-color, three-color and dual-color plus depth groups averaged 4.212, 3.475 and 4.150 ms. Steps may combine graphics and compute. Next investigate attachment reads and transitions in the 15 dual-color plus depth steps before attempting to remove any synchronization.
+
+With profiling off and cap 60, DM_VK_CHUNK=256/512/512/256 (96 frames each) gave 30.41 vs 30.34 FPS, p95 40.37 vs 42.21 ms, and 10 vs 23 frames above 40 ms. Thermal status reached 3 before reverse order. Inconclusive. Keep 256. Clear the override and restore the saved cap.
+
+### Stage 6 image dependencies, 20 December 2026
+
+On the POCO, use a different positive integer for each live DM_ER_TRACE_IMAGES request. Reset it to zero afterwards. Run python gpu-steps.py LOG --images on a single launch. The trace records up to 512 paired B10G11R11 color draws and compute dispatch bindings during one observed frame number. This can be a partial frame. It omits other passes, buffers and subresource ranges. Matching texture serials are potential dependencies. A mismatch cannot rule out aliases. Never use a trace as proof that a barrier can be dropped.
+
+In Limgrave, the first capture showed seven successive compute 51a67c67f88d8708 storage bindings of texture 1496 followed by draws d786007768e70bee sampling that serial. The following fullscreen draw sampled both preceding HDR targets. Keep the dependencies intact. Separate GPU measurements over 21 complete frames put the seven mixed steps together at 0.671 ms per frame.
+
+A different four-draw step averaged 1.109 ms. Its pixel shader keys in order were 132b03c77e440cef, 0fb34bebde21ba2b, 57d3f960ff9b7d7c and 40247f3a2563e41e. The second pair includes a 63,354-vertex draw seen in all four earlier split captures. Split times are not comparable to normal rendering. An offline SPIRV-Tools trial on the four original pixel modules reduced their combined byte size from 381112 to 313248. All four passed spirv-val for Vulkan 1.3. Texture sample and conditional branch counts stayed unchanged. These offline candidates were superseded by the runtime comparison below.
+
+### Stage 6 fragment shader comparison, 20 December 2026
+
+Regenerated the four candidates after applying the Adreno 740 stride and component passes. SPIRV-Tools constant propagation, simplification, redundancy elimination and dead code removal reduced 381112 bytes to 307668 bytes. Vulkan 1.3 validation passed. Interface declarations matched. Function-local stores fell by 579 across the four modules. Output stores and texture sample instruction counts stayed the same.
+
+An initial test selector rejected unrelated prewarm entries. Exclude that launch. In the two measured launches the test build verified the four runtime modules byte for byte before loading their alternates. Stationary Limgrave, POCO, native frames at a temporary 60 cap, unchanged resolution, 40 frames per block. The first run stopped after two blocks as the phone heated. After cooling, repeat in reverse order. No skipped draws or obvious visual difference in screenshots.
+
+| Path | First run FPS | Reverse run FPS | Combined FPS | GPU ms | Frame p95 ms | Over 40 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Existing | 28.19 | 28.60 | 28.39 | 30.90 | 40.54 | 5/80 |
+| Candidates | 28.60 | 28.44 | 28.52 | 30.73 | 41.99 | 10/80 |
+
+Keep the existing path. These samples do not establish a gain or a thermal improvement. Trial selector and test files removed from the device. Next prioritize the six-color geometry pass and check its actual bandwidth and vertex workload before changing shader math again.
+
+### Stage 6 geometry split, POCO, 20 December 2026
+
+Limgrave, Turnip R2, dynamic resolution, 1920x864 output, native frames. The render-target trace showed 37 draws with the upper three color slots enabled, two with them disabled, another write and a long masked run. With DM_ER_MASK_SPLIT=1 the short run could consume the single split allowed in that submission, leaving hundreds of draws using all six attachments. Keep the 12-draw threshold.
+
+DM_ER_PASS_LOCAL=1 tests counting from the current render pass without waiting for 256 draws in the command buffer. The existing target checks, required consecutive run and one split per submission remain. Default 0. Test at a temporary 60 FPS cap in order 0/1/1/0. Profile separately with DM_VK_GPUPROF=2 and DM_VK_GPUPROF_LIST=1. Exclude frames before the first setting and the first two frame numbers after each change. Sum both the three- and six-target groups because the split moves work between them.
+
+| Policy | Profile frames | Six-target draws/frame | Six-target ms | Combined geometry ms | Native FPS | GPU ms | Frame p95 ms | Over 40 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Existing | 28 | 157.4 | 3.862 | 9.583 | 28.44 | 30.93 | 41.49 | 7/60 |
+| Pass start | 29 | 63.8 | 2.057 | 9.468 | 28.68 | 30.56 | 40.30 | 4/60 |
+
+Throughput and frame timing used separate 30-frame blocks with profiling off. Zero skipped draws. The small difference needs reverse-order and sustained checks. No measured bandwidth or heat reduction.
+
+Use python gpu-steps.py LOG --vertices with DM_VK_RT_LOG=1920x864 and DM_VK_RT_LOG_LINES=2600. In a separate capture, frame 986 contained 22 candidate depth and color draw pairs, representing a count times instance count of 497103 per side. These counts include repeated indices. Nine pairs used vertex shader eb5583575fc917d0. Only attribute 0 metadata and sampled positions, shader key, draw shape and depth target matched. The equal depth test needs the prepass. Check index ranges, uniforms, viewport, other attributes, depth and stencil side effects before considering reuse.
+
+### Stage 6 depth-only vertex trial, 20 December 2026
+
+POCO in stationary Limgrave, local 0.29 renderer, Turnip, native frames, temporary 60 FPS limit and unchanged resolution settings. Four depth-writing vertex variants with no fragment, geometry or tessellation stages retained built-in writes and removed unused interpolator stores before dead-code elimination. The first attempt missed the integer vertex input variants and is excluded. In the measured launch the runtime checked source module bytes, adapted the remaining integer inputs and created all four alternatives. The trial kept all depth and stencil operations. No prepared shader files changed.
+
+GPU profiling order was existing/trial/trial/existing. For the archived trial log use gpu-steps.py LOG --compare DM_ER_TRIAL6V --target "1920x864x1 c0:64 c1:37 c2:43 d:129" --match-draws 28 --settle 2. This filters by draw count, not an exact replay. The measured step includes other draws. Mean step time was 0.515 ms existing (35 frames) and 0.511 ms trial (37 frames). Median was 0.514 vs 0.510 ms. Combined geometry averaged 7.325 vs 7.321 ms in those frames.
+
+With profiling disabled, two 30-frame blocks per variant in reverse order averaged 30.93 vs 31.80 FPS, 22.77 vs 24.26 GPU ms, and 1021 vs 1076 draws. Both recorded zero skipped draws. No obvious difference in two screenshots. The workload varied and the matched step improvement was only 0.004 ms. No reliable throughput or thermal benefit established. Removed the trial loader and restored the local renderer build.
+
+### Stage 6 queue and encoder tests, 20 December 2026
+
+POCO Adreno 740, Android 0.29 worktree, Turnip R2, 120 Hz panel, stationary Limgrave. Unchanged dynamic 3D setting and 1920x864 output. Native frames only, temporary 60 FPS limit. The driver offered one graphics queue. Waiting up to 6 ms for the display copy before taking the queue lock changed FPS from 29.11 to 28.95 and frame p95 from 38.75 to 39.85 ms (72 vs 108 frames). The thermal cutoff ended the comparison. Removed the queue changes.
+
+DM_ER_ENC_BATCH is an experimental live setting, off by default, restricted to this title on Adreno 740 Turnip. Switch at submission boundaries. Use 0 for the baseline, 1 to fold consecutive identical global memory barriers, 2 to finish up to 4096 unpublished bytes on the recording thread when the encoder has caught up, or 3 for both. The encoder still handles callbacks. Direct calls that synchronize the encoder invalidate the barrier marker. Profiling that bypasses the encoder cannot exercise these paths.
+
+The first instrumented build used DM_ER_ENC_TRIAL with the same flags. In steady intervals roughly 510 of 600 submissions finished their last batch inline and 609 duplicate barriers folded per 600 submissions. These are encoder counts. The existing frame report counts barrier requests before folding. Tests below use complete captures within each launch. FPS is the reciprocal of mean frame time. The Android temperature cutoff interrupted several sequences, so compare within a launch and check the individual sample counts.
+
+| Launch and order | Frames 0 / 3 | Native FPS 0 / 3 | GPU ms 0 / 3 | Frame p95 ms 0 / 3 | Frames over 40 ms 0 / 3 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Instrumented 0/1/2/3/3/2 | 32 / 64 | 30.65 / 32.00 | 24.38 / 22.84 | 39.36 / 38.29 | 1 / 3 |
+| Instrumented 3/0/0 | 72 / 36 | 29.41 / 29.68 | 23.62 / 24.21 | 39.66 / 39.55 | 2 / 1 |
+| Clean 0/3/3 | 24 / 48 | 30.37 / 31.16 | 23.82 / 23.36 | 45.48 / 41.37 | 4 / 4 |
+| Clean 3/0/0/3 | 40 / 40 | 31.11 / 29.38 | 23.18 / 24.30 | 42.39 / 44.33 | 3 / 5 |
+
+The final balanced sequence ran at 26.64, 30.06, 32.24 and 32.76 FPS. The early block accounts for all five slow frames with mode 3. Android display timestamps showed the same ramp (26.38, 29.68, 32.48 and 32.96 FPS) over slightly wider intervals. Keep the early block in the results. Across the five phone logs, 180 queue-test frames and 452 encoder-test frames reported zero skipped draws. Across both clean launches the baseline recorded 30.83 FPS over 64 frames and mode 3 recorded 30.33 FPS over 88 frames. The two launches differ in order, warmup and sample count. No repeatable gain in native FPS or evidence of cooler operation. Leave DM_ER_ENC_BATCH off. In the next session wait for stable world rendering before starting captures and compare isolated mode 2 with mode 0.
+
+Run python frame-report.py LOG and check the limit, mode, draw counts and skips. For follow-up, start with a cool phone, alternate 0/3/3/0 and 3/0/0/3, then repeat at the saved cap. Collect longer runs before changing the default. Keep the same driver, camera and resolution settings. The first instrumented samples of flags 1 and 2 alone were 31.68 and 31.34 FPS respectively, with unequal counts and no independent repeat.
+
+The Linux encoder test runs the production ring and stop logic with a simulated driver, including callback ordering, wrap padding, a busy consumer and 4096 mode changes. Twenty sanitizer runs passed. Another 15 passed under taskset with CPU masks 0, 0-1 and 0,12, five runs each. A separate Linux llvmpipe check with 21 synthetic submissions per iteration verified 5.04 million buffer copies. With a 200 microsecond spin setting using x86 pause, the mean CPU-side recording interval dropped from 0.374 to 0.149 ms for that workload. The desktop test used fills and copies. It cannot predict Android FPS or device power.
+
+A separate llvmpipe timestamp test compared resetting 66 queries every time against resetting just two after a successful one-part submission. All 7.92 million availability checks passed across five runs. The reduced reset touched 277952 vs 1584000 entries per run, with no elapsed-time improvement. Left the query code unchanged in the renderer. Cache-line alignment was also tested on the desktop only and left out of the app.
+
+### Stage 6 REDMAGIC NX809J, 20 December 2026
+
+Adreno 840, Turnip Gen8 V39, 1920x868 output, unchanged 3D settings, 60 FPS timing, maximum rate (DM_FPS_LIMIT=0), frame generation off, panel reporting 60 Hz. Same stationary save facing the gate in Limgrave. Each row covers four 80-frame blocks after loading. Zero skipped draws in the captures. Light, temperature and draw count varied between launches.
+
+| Build | Native FPS | GPU ms | Frame p95 ms | Draws/frame |
+| --- | ---: | ---: | ---: | ---: |
+| Installed 0.29 | 30.34 | 26.99 | 35.37 | 1314 |
+| Rewrite with experimental shader math on 840 | 30.50 | 27.08 | 35.03 | 1255 |
+| Rewrite defaults | 30.01 | 27.96 | 36.00 | 1245 |
+
+In the clean default launch, alternating the geometry split and encoder sleep together off/on/on/off produced 29.92 vs 29.89 FPS. Then adaptive pacing on/off/off/on produced 30.02 vs 30.03 FPS. No clear gain. Keep the 740-specific defaults scoped to that GPU. A separate profile of 47 frames averaged 5.594 and 2.870 ms for the six- and three-target groups, 5.009 ms for the two HDR targets with depth, and 4.888 ms for 4096-square depth. Steps can contain both compute and graphics.
+
+Build caution: the earlier batch6 artifact still contained DM_ER_COPY_WAIT_US after source restoration preserved older timestamps. An incremental 840 shader trial stalled before the title screen with inconsistent Vulkan feature reports. Exclude those builds from the REDMAGIC comparison. Treat earlier POCO encoder performance as provisional until repeated. Rebuild every native object depending on vka.h after restoring a layout change. Verified the rebuilt libraries lack the discarded queue switch. Both clean launches completed prewarm with zero dropped entries.
+
+### Stage 6 geometry and shadow paths, Adreno 840, 20 December 2026
+
+DM_ER_840_PASSES is experimental and off by default. It applies to this title under Turnip with the device name Adreno (TM) 840. Bit 1 selects the six-target geometry layout and its three-color continuation. Bit 2 selects the single-layer 4096x4096 D16 depth-only pass. Both reuse the target and depth sampling checks within a draw if the pass stays open, and reuse the vertex layout across new stamps only when the shader, active attributes and all stream descriptors still match. Buffer address checks remain separate. Bit 4 optionally drops unbound trailing color slots where no clear needs them. Use 3 to test state reuse alone, 7 to add slot trimming, and 0 as control.
+
+REDMAGIC NX809J, Turnip Gen8 V39, native frames, 1920x868 output, dynamic resolution unchanged, stationary facing the gate in Limgrave. Comparison within one launch. Frame captures of 48 frames each, profiling off. Zero skipped draws across 1728 measured frames. Compare with frame-report.py on the final log. Group by limit and settings, including the explicit profiler zeros after the profile run.
+
+| Cap | Sequence | Mode | Frames | Native FPS | GPU ms | Frame p95 ms | Over 40 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 60 | 05677650 then 76500567 | 0 | 192 | 31.41 | 27.52 | 35.61 | 2 |
+| 60 | same | 5 | 192 | 31.34 | 27.46 | 35.10 | 3 |
+| 60 | same | 6 | 192 | 30.99 | 27.38 | 36.96 | 2 |
+| 60 | same | 7 | 192 | 32.17 | 27.68 | 34.21 | 1 |
+| 60 | 03303003 then 30030330 | 0 | 384 | 31.12 | 27.38 | 35.68 | 5 |
+| 60 | same | 3 | 384 | 31.67 | 27.62 | 34.47 | 1 |
+| 30 | 0330 | 0 | 96 | 30.01 | 27.30 | 35.29 | 0 |
+| 30 | same | 3 | 96 | 30.01 | 27.28 | 33.53 | 0 |
+
+Separate GPU profiles using gpu-steps.py with --compare DM_ER_840_PASSES --settle 3 and each --target. Modes 0/3/7 had 45/67/69 frames. The combined three- and six-color groups took 8.494/8.492/8.574 ms and the D16 shadow group took 4.007/4.032/3.987 ms. No consistent GPU savings. Short captures suggest better frame pacing, with no evidence yet for sustained gains or lower heat. Repeat while moving before selecting a default.
+
+Run the native t_android_er_pass test for slot and clear coverage. A separate local sanitizer harness checked the production vin_build_kept function against a stub layout builder over 100000 input changes. The launcher settings and starting APK were restored after Quit Game.
+
+### Stage 6 Adreno 840 vertex and early depth trials, 20 December 2026
+
+Switch 2 on REDMAGIC NX809J with Turnip Gen8 V39. Set DM_ER_840_SHADERS before startup to 1 for grouped vertex uniform loads, 2 for early depth or 3 for both. Default 0. Keep DM_ER_840_PASSES off for this comparison. The runtime checks module fingerprints and rewrites in memory. Alpha testing and alpha-to-coverage keep the original fragment module. All four vertex modules (23 uniform rows) and both fragment modules passed spirv-val for Vulkan 1.3.
+
+Separate launches had different draw counts. For a closer comparison a temporary build warmed all variants and selected them with DM_ER_TRIAL840 in one session. Stationary Limgrave gate, 1920x868 dynamic 3D, 60 Hz, 60 FPS cap, native frames. Blocks of 48 frames in order 01233210 then 32100123. Each mode had 192 frames with no skips. GPU pass times came from a separate profile with gpu-steps.py --compare DM_ER_TRIAL840 --settle 3. Geometry sums the six- and three-color groups. Shadows use the 4096 square D16 target.
+
+| Mode | Native FPS | GPU ms | Frame p95 ms | Profile frames | Geometry ms | Shadows ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 30.84 | 27.24 | 36.52 | 67 | 8.417 | 3.598 |
+| Vertex | 30.88 | 27.34 | 34.70 | 61 | 8.409 | 3.602 |
+| Early depth | 31.30 | 27.24 | 34.35 | 64 | 8.431 | 3.602 |
+| Both | 31.01 | 27.26 | 34.70 | 68 | 8.410 | 3.634 |
+
+No consistent reduction in GPU time. Short frame pacing gains need a longer moving test. Fragment invocation counts and heat were unmeasured. Leave both off. Removed the temporary selector and restored the original APK and saved preferences.
+
+### Engine graphics discovery, Switch 2 1.0.1, 20 December 2026
+
+For main ae47a0f46afa8322153bc8541855a908 only. The Gconfig lookups try a suffixed name (%s_ps4 for shadows) and can fall back to an unsuffixed key. These names belong to the Switch executable. The initialization path copies a 0x470-byte preset table and selects rows into a separate 0xe8-byte buffer. The 14 indices can also be overwritten at main+0x1834a70. A selected index alone cannot prove a feature runs.
+
+To reproduce with the runtime's read-only peek command, use the current log's main base. Read the 64-bit pointer at main+0xc6bfab0 and check the object's first word against main+0x3f3a6c0. Use little-endian pointers. Skip if unavailable or mismatched. Collect only these DM_CTL peek result lines in order for python engine_graphics.py snapshot.txt. Counts are 32-bit words.
+
+1. Read 20 words at object+0x139a8. The pointers at header+0x40 and +0x48 are the source and applied buffers.
+2. Read 64 words at each of source+0, +0x100, +0x200 and +0x300, then 28 at +0x400.
+3. Optionally read 60 words at the applied buffer (last 8 bytes ignored). Check ambiguous matches and padding before interpreting a mismatch.
+
+On the REDMAGIC running 0.29, the selector block and source table matched between Limgrave and the returned title screen. Texture filter index 2, ray tracing index 0, other indices 3. Shadow row 3 has raw words (1,1,1,128,2048,-1,1). Row 2 changes the third and fifth to 2 and 1024. The applied buffer was not captured. Next compare applied bytes before and after a temporary shadow-only change and measure the actual depth targets. Preserve all settings, resolution and other rows. No FPS or image quality result from this read-only test.
+
+### Engine row 2 trials on REDMAGIC, 20 December 2026
+
+DM_ER_QUALITY_TRIAL accepts shadow, ssao, volume or reflection at launch. Each forces row 2 for one field in both the startup and refresh copies. Leave unset for normal behavior. The first startup-only shadow trial read back row 3 in Limgrave and was excluded. For each run capture the applied buffer as well as both pointers and the source table. Verify with python engine_graphics.py trial.txt --verify base.txt Shadow (or SSAO, VolumetricEffect, Reflection). This checks the applied bytes and unchanged selectors. It cannot prove the feature is used by a particular frame.
+
+For live testing, main+0x2c90ac0 compares the previous selectors at object+0x13970 with the requested selectors at +0x139a8. A difference branches to +0x2c90bc0 to copy the selected records. Changes are tracked after +0x2c90d98. Test whether this path runs during play with the launch override off. Observe requested, previous and applied values and actual GPU work separately. Resource recreation and live switching remain unverified.
+
+Stationary Limgrave cliff, Turnip Gen8 V39, 1920x868 with unchanged dynamic rendering, native 60 FPS cap and 60 timing. Each capture logged 112 frames with no skipped draws. All four applied buffer comparisons passed. The 4096 square depth target persisted with shadow row 2.
+
+| Run in order | Native FPS | GPU ms | Draws |
+| --- | ---: | ---: | ---: |
+| Default | 36.56 | 20.59 | 672 |
+| Shadow | 30.85 | 21.02 | 665 |
+| SSAO | 42.94 | 20.14 | 661 |
+| VolumetricEffect | 31.58 | 24.94 | 668 |
+| Reflection | 36.92 | 23.74 | 629 |
+| Default repeat | 30.56 | 24.11 | 635 |
+
+Weather changed before reflection. Compare that run to the repeat. Skin temperature rose from 34 to 38 C across launches. Short samples, varying pacing, GPU clocks unavailable. No repeatable speedup established. Leave overrides unset. Original APK, launcher preferences and environment verified after quitting.
+
+### Switch 2 live graphics presets
+
+Use Performance > Live graphics on the renderer development build. Leave DM_ER_QUALITY_TRIAL unset. Original uses the game's defaults and releases the session override. Max requests index 4 for all 13 controls, Balanced requests 2 and Performance requests 0. Custom exposes the current indices on independent 0 to 4 sliders. The hidden ray tracing record serves as a read-only marker for the first engine refresh. It is never overridden. The engine may use identical values for multiple indices.
+
+For manual checks start in Original. Select each preset, open Custom and inspect its sliders, then change one slider and switch back to Original. Compare the selectors and applied records with the initial snapshot. The temporary hold at object+0x139e0 should be released and ray tracing unchanged. No frame timing capture is started. For automation use quality FF N with a two-digit field number from 00 to 12 and an index from 0 to 4, or quality reset.
+
+### Saved Switch 2 graphics
+
+Choose Graphics Settings under Performance before launching or change them through the running game panel. Both screens share er_graphics for the title. Original removes the override. A custom selection has a C prefix in preferences and sends only its 13 digits as DM_ER_GRAPHICS. The request remains pending through the title screen until the engine processes it.
+
+On REDMAGIC, select Balanced before launch and read the active records before opening the in-game panel. All 13 should match row 2. In Custom change texture filtering to 4 and motion blur to 0, quit through System and check both persisted in the launcher. Set ambient occlusion to 1 there, confirm, relaunch and check for 4212022222222 in the active selectors. Finish by choosing Original and confirming the preference is removed.

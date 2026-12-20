@@ -271,6 +271,27 @@ static void test_walk(void) {
     memcpy(&w, d + DMSH_C2_SAMP + 40, 4); CHECK(w == 11u << 20, "c2 sampler slot 5");
     s.tex[1][1] = 107 | 203u << 20;
     vka_drv_fill(&s, 1, 2, 1, d); memcpy(&w, d + DMSH_C2_TEX + 8, 4); CHECK(w == (7 | 3u << 20), "c2 of a pool reader holds the game's own IDs: %#x", w);
+    {
+        vka_bstate test = {0};
+        test.tex[1][34] = 23;
+        test.img[1][2] = 7;
+        test.tex[1][40] = UINT64_C(0x100000011);
+        test.tex[1][DMSH_SEPTEX_SLOT0 + 127] = 25;
+        test.samp[1][127] = 11u << 20;
+        test.tex_base = 10;
+        test.samp_base = 4;
+        for (int pool = 0; pool <= 1; ++pool) {
+            uint8_t expected[DMSH_DRV_SIZE] = {0};
+            expected[DMSH_C2_IMG + 2 * 8] = 7;
+            expected[DMSH_C2_TEX + 40 * 8] = pool ? 7 : 17;
+            expected[DMSH_C2_SEPTEX + 127 * 8] = pool ? 15 : 25;
+            w = (pool ? 7u : 11u) << 20;
+            memcpy(expected + DMSH_C2_SAMP + 127 * 8, &w, 4);
+            memset(d, 0xff, DMSH_DRV_SIZE);
+            vka_drv_fill(&test, 1, 2, pool, d);
+            CHECK(!memcmp(expected, d, DMSH_DRV_SIZE), "c2 image priority, final slots and zero padding (pool %d)", pool);
+        }
+    }
     s.push[0][4] = 0x5a; vka_drv_fill(&s, 0, DMSH_PUSH_BANK, 0, d); CHECK(d[4] == 0x5a && vka_drv_size(DMSH_PUSH_BANK) == DMSH_PUSH_SIZE, "push block");
     static uint8_t sup[65536]; vka_support_fill(sup, sizeof sup); float one; memcpy(&one, sup + 192 + 16 * 72, 4); CHECK(one == 1.0f && sup[0] == 0, "support buffer");
     CHECK(vka_vk_stage(1) == DMSH_VK_STAGE_FS && vka_vk_stage(2) == DMSH_VK_STAGE_GS && vka_nvn_stage(DMSH_VK_STAGE_TCS) == 3 && vka_nvn_stage(vka_vk_stage(4)) == 4, "stage maps");

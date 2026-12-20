@@ -14,6 +14,7 @@
 #include "vka_fd_alias.h"
 #include "vka_remap_probe.h"
 #include "vka_tlsig.h"
+#include "vka_er_load.h"
 #include "vka_auto.h"
 _Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
@@ -356,6 +357,16 @@ create_instance:
     VLOG("driver: %s (%s), driver ID %d, conformance %u.%u.%u.%u, driver version %#x; %s", pdr.driverName, pdr.driverInfo, pdr.driverID, pdr.conformanceVersion.major,
          pdr.conformanceVersion.minor, pdr.conformanceVersion.subminor, pdr.conformanceVersion.patch, V.props.driverVersion, vka_driver_tag() ? "custom (DM_VK_DRIVER)" : "the system's");
     V.driver_id = (int)pdr.driverID;
+    V.er_a740 = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000") &&
+                !strcmp(V.props.deviceName, "Turnip Adreno (TM) 740");
+    V.er_shader_math = 0;
+    if (V.er_a740) {
+        const char *override_path = getenv("DM_VK_SPV_OVERRIDE");
+        V.er_shader_math = (!override_path || !*override_path) && VKA_ENV("DM_ER_SHADER_MATH", 1);
+        VLOG("ER: shader arithmetic simplification %s", V.er_shader_math ? "enabled" : "disabled");
+    }
+    if (V.er_a740) VLOG("ER: Adreno 740 Turnip profile (mask split %d, encoder park %d, load floor %d)",
+                         VKA_ENV("DM_ER_MASK_SPLIT", 12), VKA_ENV("DM_ER_ENC_PARK", 1), VKA_ENV("DM_ER_LOAD_FLOOR", 1));
     if (vka_driver_tag()) {   // adrenotools hands back the system's driver when the custom one does not load (vka_driverpath.h): say so where the player's log shows it
         void vka_driver_lib(const char **dir, const char **name); int vka_driver_mapped(void); const char *dir, *name; vka_driver_lib(&dir, &name);
         int m = vka_driver_mapped();
@@ -1452,12 +1463,42 @@ void vka_floor_done(int counted) {     // the completion thread, that submission
     atomic_fetch_sub(&g_tail_n, 1);
     if (floor_mode() == 2) floor_set_(floor_top(), 1, 0);
 }
+// Called by the replay thread at submission start. Sample once per frame,
+// leaving the completion thread and the app's explicit floor modes alone.
+static int er_load_floor(int top, uint64_t f) {
+    static er_load state;
+    static uint64_t prev, next_poll;
+    static int thermal = -1, warm;
+    if (f != prev) {
+        double mtl_gpu_ms(uint64_t frame);
+        int dm_fps_cap_get(void);
+        if (f < prev || f - prev > 8) {
+            state = (er_load){0};
+            next_poll = 0;
+        }
+        int before = state.idle || state.hot || warm;
+        if (f >= next_poll) {
+            thermal = vka_thermal(NULL);
+            warm = V.er_a740 && vka_er_warm();
+            next_poll = f + 30;
+        }
+        double busy = f > 4 ? mtl_gpu_ms(f - 4) : -1;
+        int release = er_release_floor(&state, busy, dm_fps_cap_get(), thermal) || warm;
+        if (release != before)
+            VLOG("ER GPU floor: %s at frame %llu (busy %.2f ms, thermal %d, warm %d)", release ? "governor" : "restore", (unsigned long long)f, busy, thermal, warm);
+        prev = f;
+    }
+    return state.idle || state.hot || warm ? 0 : top;
+}
 void vka_gpu_floor(void) {
     int mode = floor_mode(); if (mode < 0 || mode == 2) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();
     if (mode == 1) s = floor_auto(s, f);
+    else if (mode == 0 && s && !V.perf_hint && g_kg_n && V.driver_id == VK_DRIVER_ID_MESA_TURNIP &&
+             !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_LOAD_FLOOR", V.er_a740))
+        s = er_load_floor(s, f);
     static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
     int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
     if (again) sent_f = f;

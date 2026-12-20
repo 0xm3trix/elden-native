@@ -429,6 +429,9 @@ final class GameSettings {
 
         // ---- Speed ----
         if (EldenResolution.supports(id)) {
+            speed.add(new Ui.Setting(a, R.drawable.ic_tune, "Graphics Settings",
+                    v -> EldenGraphics.choose(a, id, again))
+                    .value(EldenGraphics.PRESETS[EldenGraphics.mode(EldenGraphics.read(a, id))]).chevron(a));
             speed.add(new Ui.Setting(a, R.drawable.ic_speed, Tx.s(R.string.er_timing_60), null)
                     .toggle(a, Prefs.elden60(a, id), (button, on) -> Prefs.elden60(a, id, on))
                     .note(Tx.s(R.string.er_timing_60_note)).badge(Tx.s(R.string.game_experimental)));

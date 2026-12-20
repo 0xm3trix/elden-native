@@ -808,6 +808,7 @@ final class SidePanel extends FrameLayout {
         }
         box.addView(caps);
         if (Prefs.limited(game()) && Prefs.presentOnly(game())) note(Prefs.PRESENT_ONLY_NOTE());   // fps_limit_present: the limit paces the presents only
+        if ("0400F5802371E000".equals(game())) qualityPanel();
         if (Prefs.fullSpeed(game())) {   // Full game speed at low frame rates: sead's controller at the measured rate, or late frames skipped (Game settings has the same), live in the host
             android.widget.CheckBox full = new android.widget.CheckBox(act);
             full.setText(Tx.s(R.string.game_full_game_speed_at_low));
@@ -886,6 +887,114 @@ final class SidePanel extends FrameLayout {
 
     /** The Advanced table's live choice rows for this game (a `live` column, e.g. Ocarina of Time's Draw distance): a slider, Auto first then the choices in order, that sends each step to the
      *  running game as an `env NAME=value` line (Auto: `env NAME=`, the switch empty) and keeps it as the game's Advanced choice for the next start */
+    private static final String[] PRESET_NAMES = EldenGraphics.PRESETS;
+    // Original releases the override. Custom starts with the currently applied indices.
+    private static final int[] PRESET_COMMANDS = {6, 1, 4, 2, 0};
+    private final RadioButton[] presets = new RadioButton[PRESET_NAMES.length];
+    private boolean editingCustom;
+    private LinearLayout customOptions;
+
+    private void presetRows() {
+        LinearLayout line = null;
+        for (int i = 0; i < presets.length; i++) {
+            if (i % 2 == 0) {
+                line = new LinearLayout(act);
+                line.setOrientation(LinearLayout.HORIZONTAL);
+                box.addView(line);
+            }
+            int choice = i, command = PRESET_COMMANDS[i];
+            RadioButton button = presets[i] = new RadioButton(act);
+            button.setText(PRESET_NAMES[i]);
+            button.setEnabled(false);
+            button.setOnClickListener(v -> {
+                editingCustom = command == 0;
+                for (RadioButton other : presets) other.setChecked(other == button);
+                customOptions.setVisibility(editingCustom ? VISIBLE : GONE);
+                EldenGraphics.save(act, game(), choice, new String(customIndices));
+                Native.erQuality(command);
+                postDelayed(this::updateQuality, 100);
+            });
+            line.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+    }
+
+    private static final String[] QUALITY_NAMES = EldenGraphics.FIELDS;
+    private final char[] customIndices = new char[QUALITY_NAMES.length];
+    private TextView qualityInfo;
+    private final TextView[] qualityLabels = new TextView[QUALITY_NAMES.length];
+    private final SeekBar[] qualityRows = new SeekBar[QUALITY_NAMES.length];
+
+    private void qualityPanel() {
+        editingCustom = EldenGraphics.mode(EldenGraphics.read(act, game())) == EldenGraphics.CUSTOM;
+        head("Graphics Settings");
+        qualityInfo = note("");
+        presetRows();
+        customOptions = new LinearLayout(act);
+        customOptions.setOrientation(LinearLayout.VERTICAL);
+        customOptions.setVisibility(GONE);
+        box.addView(customOptions);
+        for (int i = 0; i < QUALITY_NAMES.length; ++i) {
+            int field = i;
+            qualityLabels[i] = new TextView(act);
+            qualityLabels[i].setTextSize(12);
+            customOptions.addView(qualityLabels[i]);
+            qualityLabels[i].setTextColor(Color.WHITE);
+            SeekBar bar = qualityRows[i] = new SeekBar(act);
+            bar.setMax(4);
+            bar.setKeyProgressIncrement(1);
+            bar.setEnabled(false);
+            bar.setContentDescription(QUALITY_NAMES[i]);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar b, int index, boolean user) {
+                    if (!user) return;
+                    qualityLabels[field].setText(QUALITY_NAMES[field] + "   " + index + " / 4");
+                    customIndices[field] = (char)('0' + index);
+                    Native.erQuality(10 + field * 5 + index);
+                    if (!b.isPressed()) EldenGraphics.save(act, game(), EldenGraphics.CUSTOM, new String(customIndices));
+                }
+                public void onStartTrackingTouch(SeekBar b) {}
+                public void onStopTrackingTouch(SeekBar b) {
+                    EldenGraphics.save(act, game(), EldenGraphics.CUSTOM, new String(customIndices));
+                    postDelayed(SidePanel.this::updateQuality, 100);
+                }
+            });
+            customOptions.addView(bar);
+        }
+        updateQuality();
+    }
+
+    private void updateQuality() {
+        if (qualityInfo == null || qualityInfo.getParent() == null) return;
+        String state = Native.erQuality(0);
+        if (state.length() < 15 || state.charAt(14) != ' ') return;
+        boolean readyState = state.charAt(0) != '-';
+        int selected = 4;
+        if (!editingCustom && readyState) {
+            if (state.charAt(13) == 'O') selected = 1;
+            else if (state.startsWith("4444444444444")) selected = 0;
+            else if (state.startsWith("2222222222222")) selected = 2;
+            else if (state.startsWith("0000000000000")) selected = 3;
+        }
+        for (int i = 0; i < presets.length; ++i) {
+            presets[i].setEnabled(readyState);
+            presets[i].setChecked(readyState && i == selected);
+        }
+        customOptions.setVisibility(readyState && selected == 4 ? VISIBLE : GONE);
+        qualityInfo.setText(state.substring(15));
+        for (int i = 0; i < qualityRows.length; ++i) {
+            SeekBar bar = qualityRows[i];
+            if (bar.isPressed()) continue;
+            int index = state.charAt(i) - '0';
+            boolean ready = index >= 0 && index <= 4;
+            bar.setEnabled(ready);
+            if (ready) {
+                customIndices[i] = state.charAt(i);
+                bar.setProgress(index);
+            }
+            qualityLabels[i].setText(QUALITY_NAMES[i] + (ready ? "   " + index + " / 4" : ""));
+        }
+    }
+
     private void liveChoices(LinearLayout box) {
         for (AdvancedTable.Row row : AdvancedSettings.table(act)) {
             if (!row.live() || !row.forGame(game())) continue;
@@ -1323,6 +1432,7 @@ final class SidePanel extends FrameLayout {
             if (layerNow != null) postDelayed(tick, 1000);
             return;
         }
+        updateQuality();
         String[] f = Native.fpsCapStatus().split(" ");
         int cap = Integer.parseInt(f[0]), rates = Integer.parseInt(f[1]), now = Integer.parseInt(f[2]);
         if (Prefs.limited(game())) {   // the frame limiter's caps are always available

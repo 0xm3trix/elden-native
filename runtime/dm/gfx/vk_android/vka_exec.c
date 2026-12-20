@@ -26,6 +26,7 @@ enum { NSLOT = VKA_SUBMISSION_SLOTS };
 enum { NCHUNK = 32 };
 static struct { VkCommandBuffer cb; uint64_t fence; VkCommandBuffer x[NCHUNK]; VkFence vf; int vf_on; } g_slot[NSLOT];   // vf: set when its commit had no timeline signal (vf_on)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
+static int g_er_split, g_er_pass_local;
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
@@ -738,6 +739,10 @@ void vka_rp_sub_begin(void) {
     // Submit the shadow work before the long six-attachment pass in Limgrave.
     // Keep the separate mid-pass limit unchanged so that pass can stay intact.
     int er_turnip = V.driver_id == VK_DRIVER_ID_MESA_TURNIP && !strcmp(DM_GAME_ID, "0400F5802371E000");
+    g_er_split = er_turnip && VKA_ENV("DM_ER_TRIM", 1) ? VKA_ENV("DM_ER_MASK_SPLIT", V.er_a740 ? 12 : 0) : 0;
+    // R.er_masked_draws resets at render-pass begin. A submission can start
+    // with a shadow pass of varying length, or just before the geometry.
+    g_er_pass_local = g_er_split > 0 && VKA_ENV("DM_ER_PASS_LOCAL", 0);
     g_chunk_draws = VKA_ENV("DM_VK_CHUNK", er_turnip ? 256 : 600);
     g_nx = 0; g_chunk_d0 = g_stat_draws;
     g_t_begin += now_ns() - tb0;
@@ -877,6 +882,11 @@ static inline void chunk_check(void) {
     if (!g_cb || g_nx >= NCHUNK) return;   // no part left: chunk() would do nothing and leave the draw count, so every later draw would end its pass
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
+    if (g_er_split > 0 && (g_er_pass_local || in >= 256) && vka_er_masked_split(&S.rt, S.has_rt, S.d.chmask.mask, (unsigned)g_er_split)) {
+        if (VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("ER masked split after %llu draws in part", (unsigned long long)in);
+        g_er_split = 0;   // at most one additional split per submission
+        vka_rp_end(); chunk(); return;
+    }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", 600);
     if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);

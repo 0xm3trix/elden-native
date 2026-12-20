@@ -67,6 +67,14 @@ void nxhost_motion_sens(float factor);
 #pragma weak nxhost_input_device_first
 #pragma weak nxhost_rumble_callback
 #pragma weak nxhost_rumble_route
+#pragma weak nxhost_er_quality
+void nxhost_er_quality(int cmd, char *out, size_t size);
+JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_erQuality(JNIEnv *env, jclass cls, jint cmd) {
+    (void)cls;
+    char result[200] = "-------------? Live graphics unavailable";
+    if (nxhost_er_quality) nxhost_er_quality(cmd, result, sizeof result);
+    return (*env)->NewStringUTF(env, result);
+}
 #pragma weak nxhost_fps_limit_set
 void nxhost_fps_limit_set(int fps);   // hle_fpslock.c: the frame limiter, live from the in-game panel
 #pragma weak nxhost_fps_decouple_set

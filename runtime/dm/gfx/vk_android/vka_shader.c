@@ -6,6 +6,9 @@
 // thread), not at nvnProgramSetShaders
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_er_spv.h"
+#include "vka_er_stride.h"
+#include "vka_er_840.h"
 #include "vka_tess.h"
 #include "vka_memu_spv.h"
 #include "../nvn/nvn_mtl.h"
@@ -257,11 +260,22 @@ static PFN_vkCreateShaderModule g_csm_next; static PFN_vkDestroyShaderModule g_d
 typedef struct { VkShaderModule early, late; int kind; } pfb_twin;
 static pfb_twin *g_tw; static size_t g_ntw, g_twcap; static pthread_mutex_t g_twmu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_pfb_mods, g_pfb_sites, g_pfb_early, g_pfb_blind;
+static unsigned er840_shaders(void) {
+    if (V.driver_id != VK_DRIVER_ID_MESA_TURNIP || strcmp(DM_GAME_ID, "0400F5802371E000") ||
+        strcmp(V.props.deviceName, "Adreno (TM) 840")) return 0;
+    int flags = VKA_ENV("DM_ER_840_SHADERS", 0);
+    return flags >= 1 && flags <= 3 ? (unsigned)flags : 0;
+}
 static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     unsigned fl = vka_tex_pfb_flags();
     if (!fl || !ci || !ci->pCode || ci->codeSize < 20) return g_csm_next(d, ci, a, m);
     size_t on = 0; int sites = 0, kind = 0; char err[200] = "";
     uint32_t *o = vka_spv_pool_fb(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);
+    // Kind 3 uses direct descriptors. Keep the original shader for late tests.
+    if (!o && !err[0] && (fl & VKA_PFB_EARLY) && (er840_shaders() & 2)) {
+        o = er840_early(ci->pCode, ci->codeSize / 4, &on);
+        if (o) kind = 3;
+    }
     if (!o) {
         if (err[0]) { uint64_t n = atomic_fetch_add(&g_pfb_blind, 1); if (n < 8) VRED("texture pool reads: a module's pool reads report nothing (%s): a texture it alone reads through the pool is not made", err); }
         return g_csm_next(d, ci, a, m);
@@ -269,18 +283,29 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
     VkResult r = g_csm_next(d, &c2, a, m);
     free(o);
-    if (r) return r;
+    if (r) return kind == 3 ? g_csm_next(d, ci, a, m) : r;
     uint64_t nm = atomic_fetch_add(&g_pfb_mods, 1) + 1; atomic_fetch_add(&g_pfb_sites, (uint64_t)sites);
     if (kind) {   // the twin without EarlyFragmentTests
         atomic_fetch_add(&g_pfb_early, 1);
-        size_t ln = 0; int ls = 0, lk = 0; uint32_t *l = vka_spv_pool_fb(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY,
+        size_t ln = 0; int ls = 0, lk = 0; uint32_t *l = kind == 3 ? NULL : vka_spv_pool_fb(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY,
                                                             DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
         VkShaderModule lm = VK_NULL_HANDLE;
+        if (kind == 3 && g_csm_next(d, ci, a, &lm)) lm = VK_NULL_HANDLE;
         if (l) { c2.codeSize = ln * 4; c2.pCode = l; if (g_csm_next(d, &c2, a, &lm)) lm = VK_NULL_HANDLE; free(l); }
+        int made = lm != VK_NULL_HANDLE;
         pthread_mutex_lock(&g_twmu);
         if (lm && g_ntw == g_twcap) { size_t nc = g_twcap ? 2 * g_twcap : 256; pfb_twin *n = realloc(g_tw, nc * sizeof *n); if (n) { g_tw = n; g_twcap = nc; } }
         if (lm && g_ntw < g_twcap) { g_tw[g_ntw++] = (pfb_twin){*m, lm, kind}; lm = VK_NULL_HANDLE; }
         pthread_mutex_unlock(&g_twmu);
+        if (kind == 3) {
+            if (!made || lm) {
+                g_dsm_next(d, *m, a);
+                if (lm) { *m = lm; return VK_SUCCESS; }
+                return g_csm_next(d, ci, a, m);
+            }
+            VLOG("ER840 early-depth twin ready (%zu bytes)", ci->codeSize);
+            return VK_SUCCESS;
+        }
         if (lm || !l) {   // no twin: the module without the mode serves every pipeline (late tests: correct, slower)
             if (lm) g_dsm_next(d, lm, a);
             g_dsm_next(d, *m, a); *m = VK_NULL_HANDLE;
@@ -311,7 +336,15 @@ VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func) {
     if (!m) return m;
     VkShaderModule r = m;
     pthread_mutex_lock(&g_twmu);
-    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }
+    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) {
+        if (er840_needs_late(g_tw[i].kind, a2c, alpha_func)) r = g_tw[i].late;
+        if (g_tw[i].kind == 3) {
+            static _Atomic unsigned logged;
+            unsigned bit = r == m ? 1u : 2u;
+            if (!(atomic_fetch_or(&logged, bit) & bit)) VLOG("ER840 depth pipeline: %s", r == m ? "early" : "late");
+        }
+        break;
+    }
     pthread_mutex_unlock(&g_twmu);
     return r;
 }
@@ -441,6 +474,23 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
         size_t on = 0; char e2[160]; uint32_t *o = vka_memu_fs_flat(w, *nb / 4, &on, e2, sizeof e2);
         if (o) { free(w); w = o; *nb = on * 4; }
         else if (e2[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: per-primitive inputs not made flat (%s): its pipelines are refused", (unsigned long long)e->key, e2); }
+    }
+    if (w && e && e->stage == DMSH_VK_STAGE_VS && (er840_shaders() & 1)) {
+        size_t out = 0;
+        unsigned rows = 0;
+        uint32_t *v = er840_rows(w, *nb / 4, &out, &rows);
+        if (v) {
+            free(w); w = v; *nb = out * 4;
+            static _Atomic unsigned logged;
+            if (atomic_fetch_add(&logged, 1) < 12)
+                VLOG("ER840 vertex %016llx: %u uniform rows", (unsigned long long)e->key, rows);
+        }
+    }
+    // Change only the private module copy. The library and the pipeline
+    // recipe stay unchanged, so prewarm and normal draws use the same code.
+    if (w && V.er_shader_math && e && (e->stage == DMSH_VK_STAGE_VS || e->stage == DMSH_VK_STAGE_FS)) {
+        er_spv_stride(w, *nb / 4);
+        er_spv_components(w, *nb / 4);
     }
     return w;
 }

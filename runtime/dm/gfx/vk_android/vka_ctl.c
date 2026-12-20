@@ -63,9 +63,10 @@ double vka_env_slow(vka_envc *c, const char *key, double def) {
 static const char *const g_restart[] = {"DM_VK_VALIDATE", "DM_VK_HOSTMEM", "DM_VK_OBJCOUNT", "DM_VK_DRIVER", "DM_VK_HOOKDIR", "DM_VK_PLACED", "DM_VK_PREFAULT", "DM_VK_PCACHE", "DM_VK_GUEST_FPCR", "DM_VK_SHLIB", "DM_VK_SHLIB_CHECK", "DM_VK_GS_CLAIM", "DM_VK_GS_FILL", "DM_VK_SUBGROUP_PIN", "DM_VK_GPL", "DM_VK_MESH", "DM_VK_SUBGROUP_GS", "DM_VK_SHUFFLE_LDS", "DM_VK_ONE_LANE", "DM_VK_ONE_LANE_BASE", "DM_VK_ADPF", "DM_VK_ADPF_PIPELINE", "DM_VK_NANSCAN",
                                         "DM_VK_NANSCAN_STEP", "DM_VK_NANSCAN_DRAWS", "DM_VK_NANSCAN_SERIAL", "DM_VK_NANSCAN_FS", "DM_VK_WORKER",
                                         "DM_VK_WORKER_FRAMES", "DM_VK_TEST_HANG", "DM_LSFG_DLL", "DM_FPS", "NXHOST_VK_SELFTEST", "DM_CTL", "DM_VK_PREWARM", "DM_VK_PREWARM_MAX", "DM_VK_PREWARM_FILE", "DM_VK_LC_GLOBAL",
-                                        "DM_VK_PSO_ASYNC", "DM_VK_SPV_OVERRIDE", "DM_VK_TL_HOST", NULL};
+                                        "DM_ER_SHADER_MATH", "DM_VK_PSO_ASYNC", "DM_VK_SPV_OVERRIDE", "DM_VK_TL_HOST", NULL};
 // Switches the replay reads again after a change (VKA_ENV, or at use); a table, so the log line can say which kind a key is
 static const char *const g_live[] = {"DM_VK_DRAW", "DM_VK_STATS", "DM_VK_HANG_S", "DM_VK_HANG_EXIT", "DM_VK_FRAME_RATE", "DM_VK_FRAME_RATE_HOLD", "DM_VK_PCACHE_SAVE_S", "DM_VK_GPL_GIVEUP", "DM_VK_GPL_PROBE", "DM_VK_PREWARM_KEEP", "DM_VK_PRETRANSFORM", "DM_VK_FSR", "DM_VK_FSR_SHARP", "DM_VK_TEX_TRACK",
+                                     "DM_ER_ENC_PARK", "DM_ER_LOAD_FLOOR", "DM_ER_MASK_SPLIT", "DM_ER_PASS_PLAN", "DM_VK_CHUNK_PASS",
                                      "DM_VK_CHUNK", "DM_VK_SUBMIT_DEPTH", "DM_VK_PASS_CLEARS", "DM_VK_PASS_KEEP", "DM_VK_DYN_FILTER", "DM_VK_PROF", "DM_VK_ROWS", "DM_VK_SYNCLOG", "DM_VK_UBWC", "DM_VK_IMG_UPGRADE", "DM_VK_DONE_LAST", "DM_VK_AFF_REPLAY", "DM_VK_AFF_ALL",
                                      "DM_VK_NANSCAN_DUMP", "DM_VK_TEX_STATS", "DM_VK_TEX_STATS_LINES", "DM_VK_TEX_STATS_DRAWS", "DM_VK_TEX_STATS_TABLE", "DM_VK_RT_LOG", "DM_VK_RT_LOG_LINES", "DM_VK_VB_FILTER", "DM_VK_ENC_BATCH", "DM_VK_ENC_SPIN", "DM_VK_BAR_KEEP", "DM_VK_DRV_MEMO", "DM_VK_PUSH_DELTA", "DM_VK_UPLOAD_MT", "DM_VK_UPLOAD_MT_MIN",
                                      "DM_LSFG", "DM_LSFG_MULT", "DM_LSFG_TARGET", "DM_LSFG_FLOW", "DM_VK_DISPATCH_ORDER",
@@ -115,21 +116,32 @@ void vka_ctl_sub(void) {   // mtl_sub_begin: the submit lock is held, no submiss
 extern uint64_t vka_n_rp, vka_n_bar;   // vka_draw.c, vka_tex.c
 void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns);   // vka_exec.c
 double mtl_gpu_ms(uint64_t f);
+void vka_exec_begin_parts(uint64_t *slot, uint64_t *join);
+void vka_submit_stats(uint64_t *lock_ns, uint64_t *call_ns, uint64_t *n);
+void vka_qhold_stats(uint64_t *v);
 enum { NREC = 128 };
-typedef struct { uint64_t frame, t, draws, skipped, disp, rp, bar, ops, subs, rec_ns; } frec;   // counters at the start of frame
+typedef struct { uint64_t frame, t, draws, skipped, disp, rp, bar, ops, subs, rec_ns, slot, join, lock, submit, present; } frec;   // counters at the start of frame
 static frec g_rec[NREC];
 static _Atomic long g_capture; static uint64_t g_cap_from, g_cap_to; static _Atomic int g_stats;
 static void snap(frec *r, uint64_t f) {
     r->frame = f; r->t = now_ns(); uint64_t pipes; vka_draw_stats(&r->draws, &r->skipped, &r->disp, &pipes);
     r->rp = vka_n_rp; r->bar = vka_n_bar; vka_exec_counts(&r->ops, &r->subs, &r->rec_ns);
+    // These counters describe overlapping thread intervals. Do not sum them.
+    uint64_t calls, held[4];
+    vka_exec_begin_parts(&r->slot, &r->join);
+    vka_submit_stats(&r->lock, &r->submit, &calls);
+    vka_qhold_stats(held);
+    r->present = held[1];
 }
 static void cap_line(uint64_t f) {   // frame f, once its GPU time is in (8 frames on)
     const frec *a = &g_rec[f % NREC], *b = &g_rec[(f + 1) % NREC];
     if (a->frame != f || b->frame != f + 1) return;
-    VLOG("ctl: capture frame %llu: %.2f ms, %llu draws (%llu skipped), %llu dispatches, %llu render passes, %llu full barriers, %llu clears / copies, %llu submissions; recording %.2f ms, GPU %.2f ms",
+    VLOG("ctl: capture frame %llu: %.2f ms, %llu draws (%llu skipped), %llu dispatches, %llu render passes, %llu full barriers, %llu clears / copies, %llu submissions; recording %.2f ms, GPU %.2f ms; slot %.3f, join %.3f, lock %.3f, submit %.3f, present %.3f ms",
          (unsigned long long)f, (b->t - a->t) / 1e6, (unsigned long long)(b->draws - a->draws), (unsigned long long)(b->skipped - a->skipped), (unsigned long long)(b->disp - a->disp),
          (unsigned long long)(b->rp - a->rp), (unsigned long long)(b->bar - a->bar), (unsigned long long)(b->ops - a->ops), (unsigned long long)(b->subs - a->subs),
-         (b->rec_ns - a->rec_ns) / 1e6, mtl_gpu_ms(f));
+         (b->rec_ns - a->rec_ns) / 1e6, mtl_gpu_ms(f),
+         (b->slot - a->slot) / 1e6, (b->join - a->join) / 1e6, (b->lock - a->lock) / 1e6,
+         (b->submit - a->submit) / 1e6, (b->present - a->present) / 1e6);
 }
 static void stats_line(uint64_t f) {
     int n = 60; while (n > 1 && g_rec[(f - (uint64_t)n) % NREC].frame != f - (uint64_t)n) n--;
@@ -152,7 +164,120 @@ static void stats_line(uint64_t f) {
     { char ss[300]; vka_tex_soft_stats(ss, sizeof ss); VLOG("ctl: %s", ss); }
     vka_tex_kind_log();
 }
-void vka_ctl_frame(uint64_t f) {   // mtl_set_frame: frame f begins
+
+// One pending value per selector. Coalesce fast slider events without
+// losing a change to another row. No frame-rate capture or settling period.
+int dm_er_quality(uint8_t current[13], const uint8_t *set, int reset);
+static pthread_mutex_t quality_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic int quality_pending;
+static unsigned quality_dirty;
+static uint8_t quality_wanted[13];
+static char quality_status[200] = "-------------? Reading game settings...";
+
+// 0 polls, 1 restores, 2..6 select a uniform index, 10 + field * 5 + index sets a row.
+__attribute__((visibility("default"))) void nxhost_er_quality(int cmd, char *out, size_t size) {
+    pthread_mutex_lock(&quality_lock);
+    if (cmd == 1) quality_dirty = 1u << 13;
+    if (cmd >= 2 && cmd <= 6) {
+        memset(quality_wanted, cmd - 2, sizeof quality_wanted);
+        quality_dirty = (1u << 13) - 1;
+    }
+    if (cmd >= 10 && cmd < 75) {
+        int k = (cmd-10)/5;
+        quality_wanted[k] = (cmd-10)%5;
+        quality_dirty |= 1u << k;
+    }
+    snprintf(out, size, "%s", quality_status);
+    atomic_store(&quality_pending, 1);
+    pthread_mutex_unlock(&quality_lock);
+}
+
+// Only the frame thread reads the launch override. Wait for the game's
+// selector and applied buffers to agree before taking the session hold.
+static int quality_startup = 1;
+static void quality_tick(void) {
+    static int waiting, resetting, launch;
+    static unsigned launch_poll;
+    static uint8_t target[13];
+    uint8_t current[13], tmp[13];
+    pthread_mutex_lock(&quality_lock);
+    const char *msg = "Changes are saved for future launches.";
+    if (quality_startup) {
+        const char *rows = getenv("DM_ER_GRAPHICS");
+        if (!quality_dirty && rows && strlen(rows) == 13 && strspn(rows, "01234") == 13) {
+            if (quality_startup < 3600 &&
+                ((quality_startup - 1) % 12 || !dm_er_quality(tmp, NULL, 0))) {
+                ++quality_startup;
+                pthread_mutex_unlock(&quality_lock);
+                return;
+            }
+            launch = 1;
+            VLOG("ER graphics: launch selection at frame %llu", (unsigned long long)vka_frame());
+            for (int k = 0; k < 13; ++k) quality_wanted[k] = rows[k] - '0';
+            quality_dirty = (1u << 13) - 1;
+        }
+        quality_startup = 0;
+    }
+    int reset = (quality_dirty >> 13) & 1;
+    if (launch && waiting && !reset && ++launch_poll % 12) {
+        pthread_mutex_unlock(&quality_lock);
+        return;
+    }
+    int valid = dm_er_quality(current, NULL, 0);
+    int changed = 0;
+    // The title screen can present indefinitely without processing a new
+    // selector. Keep a startup request pending until the next engine refresh.
+    if (launch && waiting && !reset && !valid) {
+        snprintf(quality_status, sizeof quality_status, "-------------? Waiting for game settings...");
+        pthread_mutex_unlock(&quality_lock);
+        return;
+    }
+    if (reset || (waiting && !resetting && waiting >= 30)) {
+        launch = 0;
+        if (!reset) quality_dirty = 0;
+        else quality_dirty &= ~(1u << 13);
+        resetting = 1;
+        waiting = 1;
+        valid = 0;
+        dm_er_quality(tmp, NULL, 1);
+        msg = reset ? "Restoring defaults..." : "Change rejected. Restoring defaults...";
+    } else if (waiting && (!valid || (!resetting && memcmp(current, target, 13)))) {
+        if (++waiting > 30) {
+            waiting = 0;
+            quality_dirty = 0;
+            msg = "Restore unverified. Restart to reset.";
+        } else msg = "Waiting for the game...";
+    } else if (valid) {
+        if (waiting || (launch && !memcmp(current, quality_wanted, 13))) launch = 0;
+        changed = waiting;
+        waiting = 0;
+        if (quality_dirty) {
+            memcpy(target, current, 13);
+            for (int i = 0; i < 13; ++i)
+                if (quality_dirty & (1u << i)) target[i] = quality_wanted[i];
+            quality_dirty = 0;
+            resetting = 0;
+            if (memcmp(current, target, 13) && dm_er_quality(tmp, target, 0)) {
+                waiting = 1;
+                msg = "Applying...";
+            }
+        }
+    } else {
+        quality_dirty = 0;
+        msg = "Settings unavailable. Try again in the world.";
+    }
+    if (valid) {
+        for (int k = 0; k < 13; ++k) quality_status[k] = '0' + current[k];
+        quality_status[13] = valid == 2 ? 'O' : 'C';
+    } else if (!waiting) memset(quality_status, '-', 13);
+    snprintf(quality_status+14, sizeof quality_status-14, " %s", msg);
+    if (changed) VLOG("ER indices: %s", quality_status);
+    atomic_store(&quality_pending, waiting || quality_dirty);
+    pthread_mutex_unlock(&quality_lock);
+}
+
+void vka_ctl_frame(uint64_t f) {
+    if (quality_startup || atomic_load_explicit(&quality_pending, memory_order_relaxed)) quality_tick();
     snap(&g_rec[f % NREC], f);
     long c = atomic_load_explicit(&g_capture, memory_order_relaxed);
     if (c > 0) { if (!g_cap_from) { g_cap_from = f; g_cap_to = f + (uint64_t)c; VLOG("ctl: capture of frames %llu-%llu begins", (unsigned long long)f, (unsigned long long)(g_cap_to - 1)); } atomic_store(&g_capture, 0); }
@@ -303,6 +428,27 @@ const char *vka_ctl_dir(void) { ctl_dir(); return g_ctl_dir; }   // the folder o
 
 // ---------- Commands ----------
 int dm_gfx_ctl(const char *line) {   // the control thread (hle_hid.c ctl_main): 1 = a replay command, taken
+    // Benchmark with the same live limiter as the performance panel. This
+    // does not change the saved preference and expires with this process.
+    if (!strncmp(line, "limit ", 6)) {
+        void nxhost_fps_limit_set(int fps);
+        char *end;
+        long n = strtol(line + 6, &end, 10);
+        if (*end || n < 5 || n > 60) VLOG("ctl: limit expects 5 to 60 fps");
+        else nxhost_fps_limit_set((int)n);
+        return 1;
+    }
+    if (!strncmp(line, "quality ", 8)) {
+        int cmd = -1;
+        if (!strcmp(line+8, "reset")) cmd = 1;
+        else if (strlen(line+8) == 4 && line[10] == ' ' && line[8] >= '0' && line[8] <= '1' &&
+                 line[9] >= '0' && line[9] <= '9' && line[11] >= '0' && line[11] <= '4') {
+            int field = (line[8]-'0')*10 + line[9]-'0';
+            if (field < 13) cmd = 10 + field*5 + line[11]-'0';
+        }
+        if (cmd >= 0) { char result[200]; nxhost_er_quality(cmd, result, sizeof result); }
+        return 1;
+    }
     if (!strncmp(line, "capture", 7) && (!line[7] || line[7] == ' ')) {
         long n = line[7] ? atol(line + 8) : 60; if (n <= 0) n = 60; if (n > NREC - 16) n = NREC - 16;
         if (g_cap_from) { VLOG("ctl: capture: one is running (frames %llu-%llu)", (unsigned long long)g_cap_from, (unsigned long long)(g_cap_to - 1)); return 1; }
