@@ -39,6 +39,14 @@ final class TouchControls extends View {
     private static final int BUTTON = 0, STICK = 1, DPAD = 2, MAX = 24;   // input_map.h NXT_*, NXT_MAX
     private static final int SHAPE_ROUND = 0, SHAPE_SHOULDER = 1;
 
+    interface MobilePad {
+        int layout(float[] controls, int width, int height, float gain);
+        void event(int action, int id, float x, float y);
+        void state(long[] pressed, float[] sticks);
+        String badge(long button);
+        boolean passThrough(float x, float y);
+    }
+    private final MobilePad pad;
     private final boolean input;   // the host takes touches (nxhost_input_touch)
     private SharedPreferences prefs() { return Prefs.open(getContext(), "touch_controls"); }   // read again when the other process wrote it (Prefs.open)
     private boolean available;     // the host takes a layout (nxhost_touch_controls_set): the controls can be drawn
@@ -54,7 +62,7 @@ final class TouchControls extends View {
     // Private actions shared with input_map.h. Hit testing stays with the native controls.
     private static final int LOOK_DOWN = 100, LOOK_IDLE = 101, LOOK_CONFIG = 102;
     private final Runnable stopLook = () -> {
-        Native.touch(LOOK_IDLE, 0, 0, 0);
+        idleLook();
         poll();
     };
 
@@ -109,10 +117,26 @@ final class TouchControls extends View {
     private final Path path = new Path();
     private final RectF rect = new RectF();
 
-    TouchControls(Context c, boolean input) {
+    private void idleLook() {
+        if (pad != null) pad.event(LOOK_IDLE, 0, 0, 0);
+        else Native.touch(LOOK_IDLE, 0, 0, 0);
+    }
+
+    void cancelMobile() {
+        removeCallbacks(stopLook);
+        if (pad != null) {
+            pad.event(MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            poll();
+        }
+    }
+
+    TouchControls(Context c, boolean input) { this(c, input, null); }
+
+    TouchControls(Context c, boolean input, MobilePad pad) {
         super(c);
         this.input = input;
-        mobile = mobile(c);
+        this.pad = pad;
+        mobile = pad != null || mobile(c);
         readStyle();
         sensitivity = Math.max(25, Math.min(250, prefs().getInt("look_speed", 100)));
         haptics = prefs().getBoolean("haptics", true);
@@ -357,11 +381,11 @@ final class TouchControls extends View {
             f[6 * i] = kind[i]; f[6 * i + 1] = buttons[i]; f[6 * i + 2] = stick[i];
             f[6 * i + 3] = cx[i] / w; f[6 * i + 4] = cy[i] / h; f[6 * i + 5] = r[i] / h;
         }
-        int kept = input ? Native.touchControlsSet(f) : -1;
+        int kept = pad != null ? pad.layout(f, w, h, sensitivity / 100f) : input ? Native.touchControlsSet(f) : -1;
         boolean was = available;
         available = kept == n;
-        if (!available && was != available) Native.note("on-screen controls: this host takes no layout (" + kept + "): not drawn");
-        if (!editing) Native.note(String.format(java.util.Locale.ROOT, "on-screen controls: %d in a %dx%d view (%.1f dp high, %.2f px a unit, band from y %.0f, screen %s%s), picture x %.3f y %.3f, size %.2f, opacity %.2f, %s",
+        if (pad == null && !available && was != available) Native.note("on-screen controls: this host takes no layout (" + kept + "): not drawn");
+        if (pad == null && !editing) Native.note(String.format(java.util.Locale.ROOT, "on-screen controls: %d in a %dx%d view (%.1f dp high, %.2f px a unit, band from y %.0f, screen %s%s), picture x %.3f y %.3f, size %.2f, opacity %.2f, %s",
                 n, w, h, h / dp, u, y0, prof, custom() ? ", the user's layout" : "", picX, picY, scale, opacity, active() ? "shown" : "hidden")
                 + (stretch || pictureSize < PictureFit.SIZE_MAX ? ", picture " + (stretch ? "stretched" : "fitted") + " at " + pictureSize + " %" : ""));
         apply();
@@ -441,7 +465,7 @@ final class TouchControls extends View {
     }
 
     private void load() {
-        button = toggleButton(getContext());
+        button = pad == null && toggleButton(getContext());
         for (int g = 0; g < (mobile ? GROUPS : GROUP_NAME.length); g++) {
             String[] v = prefs().getString("group" + g + "@" + prof, "0 0 1").split(" ");
             try { gdx[g] = Float.parseFloat(v[0]); gdy[g] = Float.parseFloat(v[1]); gsc[g] = Float.parseFloat(v[2]); }
@@ -604,11 +628,16 @@ final class TouchControls extends View {
     }
 
     // ---- Touches: the show / hide button is the launcher's; every other pointer goes to the host ----
-    private void send(int action, int id, float x, float y) { if (input) Native.touch(action, id, x / getWidth(), y / getHeight()); }
+    private void send(int action, int id, float x, float y) {
+        if (pad != null) pad.event(action, id, x / getWidth(), y / getHeight());
+        else if (input) Native.touch(action, id, x / getWidth(), y / getHeight());
+    }
 
     private boolean onToggle(float x, float y) { float dx = x - tx, dy = y - ty, g = tr * 2.4f; return button && visible() && dx * dx + dy * dy <= g * g; }   // 24 units: a 48 dp target
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (pad != null && e.getActionMasked() == MotionEvent.ACTION_DOWN
+                && pad.passThrough(e.getX() / getWidth(), e.getY() / getHeight())) return false;
         if (editing) return editTouch(e);
         int act = e.getActionMasked();
         if (clean) {   // nothing is drawn; every touch in the picture is the game's touchscreen
@@ -647,7 +676,7 @@ final class TouchControls extends View {
             }
             case MotionEvent.ACTION_MOVE:
                 for (int i = 0; i < e.getPointerCount(); i++) if (e.getPointerId(i) != toggleId) send(act, e.getPointerId(i), e.getX(i), e.getY(i));
-                if (mobile && input && active()) {
+                if (mobile && (input || pad != null) && active()) {
                     removeCallbacks(stopLook);
                     postDelayed(stopLook, 55);
                 }
@@ -681,7 +710,8 @@ final class TouchControls extends View {
     private void poll() {
         if (!active()) return;
         float s0 = sticks[0], s1 = sticks[1], s2 = sticks[2], s3 = sticks[3];
-        Native.touchControlsState(pressed, sticks);
+        if (pad != null) pad.state(pressed, sticks);
+        else Native.touchControlsState(pressed, sticks);
         boolean changed = s0 != sticks[0] || s1 != sticks[1] || s2 != sticks[2] || s3 != sticks[3], tick = false;
         for (int i = 0; i < n; i++) {
             if (pressed[i] != prev[i]) changed = true;
@@ -732,7 +762,7 @@ final class TouchControls extends View {
             if (kind[i] == STICK) drawStick(c, i);
             else if (kind[i] == DPAD) drawDpad(c, i);
             else if (mobile) {
-                artwork.draw(c, cx[i], cy[i], r[i], buttons[i], label[i], alpha(1), held);
+                artwork.draw(c, cx[i], cy[i], r[i], buttons[i], pad != null ? pad.badge(buttons[i]) : label[i], alpha(1), held);
             }
             else {
                 if (shape[i] == SHAPE_SHOULDER) {

@@ -2,6 +2,7 @@ package dev.nxnative.android;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
@@ -11,14 +12,12 @@ import android.os.BatteryManager;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.RelativeSizeSpan;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.SeekBar;
+import java.util.function.IntConsumer;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,13 +32,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The overlay's bottom-left text over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
+ * The overlay's upper-left dial over the game (GameActivity polls it twice a second while the overlay is on; nothing is read while it is off): the frame rate and frame
  * time (nxhost_fps), the throttle dot, the GPU's time a frame (nxhost_fps), the CPU clock caps, the battery and the memory (MemText: the game process's VmRSS and
  * the phone's RAM in use, read every 2 s on a thread of its own). The text is drawn into a bitmap when it changes and handed to the host, whose present draws it into
  * the game's own images (Block, nxhost_overlay_set): Android views over the SurfaceView made the app's window draw a new buffer on the GPU at every change and the
- * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. Each item has its own
- * switch (Prefs.overlayItem), all on by default, under the master switch (Prefs.overlay). The build tag top centre is one of them too (GameActivity), on by default
- * like the rest, so screenshots and recordings name their build; the log's first line names it either way.
+ * compositor take a second changing layer, which cost a GPU-bound game frames (issue #34). The views show it only where the present does not. The three styles share a build
+ * label toggle. The master switch controls the entire HUD.
  *
  * <p>The throttle dot, worst of three readings:
  * <ul>
@@ -53,42 +51,65 @@ import java.util.concurrent.Executors;
  * the phone sets once warm, while the thermal status still reads 1: that reads red. The 2.50 GHz cap (69 %) the phone keeps even when cool reads yellow.
  */
 final class Overlay {
-    /** The items: the Prefs key and the switch's label */
-    static final String[][] ITEMS = {
-            {"fps", Tx.s(R.string.game_frame_rate_and_frame_time)},
-            {"throttle", Tx.s(R.string.game_throttle_dot_green_yellow_red)},
-            {"gpu", Tx.s(R.string.game_gpu_time_a_frame)},
-            {"cpu", Tx.s(R.string.game_cpu_clock_caps)},
-            {"battery", Tx.s(R.string.game_battery_temperature_and_level)},
-            {"tag", Tx.s(R.string.game_build_tag)},
-            {"memory", Tx.s(R.string.game_memory_the_game_s_and)},
-            {"gpu_name", Tx.s(R.string.game_gpu_name)},
-            {"driver", Tx.s(R.string.common_gpu_driver)},
-    };
+    private static final String HUD_OPACITY = "hud_opacity_pct";
+
+    static int opacity(SharedPreferences prefs) {
+        return Math.max(10, Math.min(100, prefs.getInt(HUD_OPACITY, 100)));
+    }
+
+    static void opacityRow(LinearLayout box, SharedPreferences prefs, IntConsumer preview) {
+        percentRow(box, R.string.game_hud_opacity_pct, 10, 100, opacity(prefs), percent -> {
+            preview.accept(percent);
+            prefs.edit().putInt(HUD_OPACITY, percent).apply();
+        });
+    }
+
+    static void percentRow(LinearLayout box, int title, int min, int max, int value, IntConsumer preview) {
+        Context c = box.getContext();
+        TextView label = new TextView(c);
+        SeekBar slider = new SeekBar(c);
+        slider.setMax((max - min) / 5);
+        slider.setKeyProgressIncrement(1);
+        slider.setProgress((value - min) / 5);
+        slider.setId(View.generateViewId());
+        label.setLabelFor(slider.getId());
+        label.setText(c.getString(title, value));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int step, boolean user) {
+                int percent = min + 5 * step;
+                label.setText(c.getString(title, percent));
+                preview.accept(percent);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        box.addView(label);
+        box.addView(slider, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
 
     /** The three choices of the "Building shaders" label (Prefs.layerLabel, LayerStatus.LABEL_*), in that order */
     static String[] labelChoices() { return Tx.arr(R.array.arr_layer_label); }
 
-    /** The master switch and, below it, one switch per item (main screen dialog, in-game settings) */
-    static void rows(Context c, LinearLayout box, String masterNote) {
-        CheckBox master = new CheckBox(c);
-        master.setText(Tx.s(R.string.game_show_overlay) + (masterNote != null ? masterNote : ""));
-        master.setChecked(Prefs.overlay(c));
-        box.addView(master);
-        List<CheckBox> items = new ArrayList<>();
-        int indent = Math.round(24 * c.getResources().getDisplayMetrics().density);
-        for (String[] it : ITEMS) {
-            CheckBox b = new CheckBox(c);
-            b.setText(it[1]);
-            b.setChecked(Prefs.overlayItem(c, it[0]));
-            b.setEnabled(master.isChecked());
-            b.setOnCheckedChangeListener((v, on) -> Prefs.overlayItem(c, it[0], on));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = indent;
-            box.addView(b, lp);
-            items.add(b);
+    // The two smaller presets have exact equivalents in the old per-item preferences.
+    // Migrate once. Other combinations keep the default Full layout.
+    static int style(SharedPreferences prefs) {
+        if (prefs.contains("hud_style")) return Math.max(0,Math.min(2,prefs.getInt("hud_style",2)));
+        int detail = 2;
+        if (prefs.getBoolean("overlay_fps",true) && !prefs.getBoolean("overlay_gpu",true)
+                && !prefs.getBoolean("overlay_cpu",true)) {
+            boolean compact = prefs.getBoolean("overlay_throttle",true);
+            if (prefs.getBoolean("overlay_battery",true) == compact
+                    && prefs.getBoolean("overlay_memory",true) == compact
+                    && prefs.getBoolean("overlay_gpu_name",true) == compact
+                    && prefs.getBoolean("overlay_driver",true) == compact)
+                detail = compact ? 1 : 0;
         }
-        master.setOnCheckedChangeListener((v, on) -> { Prefs.overlay(c, on); for (CheckBox b : items) b.setEnabled(on); });
+        style(prefs,detail);
+        return detail;
+    }
+
+    static void style(SharedPreferences prefs, int detail) {
+        prefs.edit().putInt("hud_style",detail).apply();
     }
 
     // ---- Readings ----
@@ -201,138 +222,108 @@ final class Overlay {
         else s.append(" GHz");
     }
 
-    private static final int[] DOT = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};
-
-    /** The text for the bottom-left view, or null when no item there is on */
-    CharSequence tick(String gpuLabel, String driverLabel) {
-        ticks++;
-        boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
-                cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
-        boolean gpuName = gpuLabel != null && Prefs.overlayItem(ctx, "gpu_name");
-        boolean driver = driverLabel != null && Prefs.overlayItem(ctx, "driver");
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !gpuName && !driver) return null;
-        if (mem) askMemory();
-        if (dot || cpu) readCpu();
-        if (dot) { readThermal(); level = level(); note(); }
-        if (bat) readBattery();
-        boolean fresh = (fps || gpu) && Native.fps(rate);
-
-        // One short item a line, so that the block fits in the black bar right of the game's 16:9 picture on a wide phone and stays off the game's own HUD
-        SpannableStringBuilder s = new SpannableStringBuilder();
-        if (dot) {
-            s.append("●");
-            s.setSpan(new ForegroundColorSpan(level >= 0 ? DOT[level] : Color.GRAY), s.length() - 1, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            s.setSpan(new RelativeSizeSpan(1.3f), s.length() - 1, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            if (fps) s.append(" ");
-        }
-        if (fps) {
-            if (!fresh) s.append("-- fps");
-            else if (rate[3] == 1 || rate[3] == 2) s.append(String.format(Locale.ROOT, "%.0f→%.0f fps", rate[0], rate[1]));
-            else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
-        }
-        if (fps && fresh) item(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
-        if (fps && rate[3] != 0) {
-            String engine = Lsfg.zero(ctx) ? "ZeroFG" : "LSFG";
-            if (rate[3] == 1) item(s, engine);
-            else if (rate[3] == 2) item(s, engine + " idle");
-            else if (rate[3] < 0) item(s, "no " + engine);
-        }
-        if (gpu && fresh && rate[5] >= 0) item(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
-        if (cpu) caps(s);
-        if (bat && batLevel >= 0)
-            item(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%"));
-        if (mem && memTotal > 0) {   // two readings: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
-            item(s, MemText.app(rss));
-            item(s, MemText.system(memTotal, memAvail));
-            if (memLow) {
-                s.append(" low");
-                s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        if (gpuName) item(s, gpuLabel);
-        if (driver) item(s, driverLabel);
-        return s;   // every item at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read
+    Sundial.Reading tick(String gpuLabel, String driverLabel) {
+        return tick(gpuLabel, driverLabel, null, style(Prefs.of(ctx)));
     }
 
-    /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */
-    static String key(CharSequence t) {
-        if (!(t instanceof Spanned)) return t.toString();
-        StringBuilder k = new StringBuilder(t);
-        Spanned sp = (Spanned) t;
-        for (ForegroundColorSpan c : sp.getSpans(0, t.length(), ForegroundColorSpan.class)) k.append('\u0000').append(sp.getSpanStart(c)).append(':').append(c.getForegroundColor());
-        return k.toString();
+    Sundial.Reading tick(String gpuLabel, String driverLabel, float[] external, int detail) {
+        ticks++;
+        boolean compact = detail >= 1, full = detail >= 2;
+        if (compact) {
+            askMemory();
+            readCpu();
+            readThermal();
+            level = level();
+            if (external == null) note();
+            readBattery();
+        }
+        float[] rate = external == null ? this.rate : external;
+        boolean fresh = external == null ? Native.fps(rate) : rate[0] > 0;
+
+        boolean generated = fresh && (rate[3] == 1 || rate[3] == 2);
+        String output = fresh ? String.format(Locale.ROOT, "%.0f", rate[generated ? 1 : 0]) : "--";
+        String nativeRate = fresh ? String.format(Locale.ROOT, "%.0f native FPS",rate[0]) : null;
+        String engine = null;
+        if (fresh && rate[3] != 0) {
+            String name = external != null || Lsfg.zero(ctx) ? "ZeroFG" : "LSFG";
+            engine = rate[3] < 0 ? "no " + name : rate[3] == 2 ? name + " idle" : name;
+            if (rate[3] == 1 && rate[0] > 0 && rate[1] >= 1.5f * rate[0])
+                engine += " " + Math.round(rate[1] / rate[0]) + "×";
+        }
+        String battery = compact && batLevel >= 0 ? (Float.isNaN(batTemp) ? "" :
+                String.format(Locale.ROOT, "%.0f°C · ", batTemp)) + batLevel + (charging ? "% ⚡︎" : "%") : null;
+        String frame = fresh ? String.format(Locale.ROOT,"FRAME %.1f ms",rate[2]) : null;
+        String gpuTime = full && external == null && fresh && rate[5] >= 0 ? String.format(Locale.ROOT,"GPU %.1f ms",rate[5]) :
+                external != null && full ? "GPU —" : null;
+        SpannableStringBuilder clocks = new SpannableStringBuilder();
+        if (full) caps(clocks);
+        String app = compact && memTotal > 0 ? MemText.app(rss) : null;
+        String ram = compact && memTotal > 0 ? MemText.system(memTotal,memAvail) + (memLow ? " low" : "") : null;
+        return new Sundial.Reading(output,nativeRate,engine,battery,frame,gpuTime,
+                full ? clocks.toString() : null, app,ram,compact ? gpuLabel : null,compact ? driverLabel : null,
+                compact ? level : -2,compact && memLow);
     }
 
     /**
-     * One block of the overlay (slot 0 the build tag top centre, 1 the items bottom left) for the host's present, which draws it into each game image at its assigned position
-     * (nxhost_overlay_set): drawn with a TextView styled as the on-screen one but never attached, into a bitmap kept for the next time, and handed over only when the text
+     * One block of the overlay (slot 0 the build tag top centre, 1 the items top left) for the host's present, which draws it into each game image at its assigned position
+     * (nxhost_overlay_set): drawn with a View styled as the on-screen one but never attached, into a bitmap kept for the next time, and handed over only when the text
      * changed. Nothing is drawn while the present does not take it (Native.overlayState() -1: DM_VK_OVERLAY=0, a failure, a host without it); the views show it then.
      */
     static final class Block {
         private final int slot;
-        private final TextView view;
+        private final View view;
         private Bitmap bm;
         private Canvas canvas;
         private ByteBuffer px;
-        private String key;
+        private Object key;
+        private int width;
         private boolean sent;
-        private int inL, inT, inB;   // transparent margin round the text (OverlayInset): the host draws the bitmap flush at its assigned position, so this keeps the text clear of a rounded one
 
-        /** The margin (px) from the window's rounded corners and cutout (GameActivity.insetOverlay); the block is drawn again at the next host() when it changed */
-        void inset(int left, int top, int bottom) {
-            if (left == inL && top == inT && bottom == inB) return;
-            inL = left; inT = top; inB = bottom;
-            sent = false;
+        void opacity(float alpha) {
+            if (view.getAlpha() == alpha) return;
+            view.setAlpha(alpha);
+            sent = false; // Upload even when the label or readings haven't changed.
         }
 
-        void maxWidth(int width) {
-            if (view.getMaxWidth() == width) return;
-            view.setMaxWidth(width);
-            sent = false;
+        void width(int pixels) {
+            if (width != pixels) { width = pixels; sent = false; }
         }
 
-        int textHeight() { return view.getMeasuredHeight(); }
-
-        Block(int slot, TextView view) {
-            this.slot = slot; this.view = view;
-            // A view that is never attached has no layout params, and TextView.setText reads them (checkForRelayout): without these the first block crashed the game
-            // process with a NullPointerException two seconds into play
-            if (view.getLayoutParams() == null) view.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Block(int slot, View view) {
+            this.slot = slot;
+            this.view = view;
+            view.setLayoutParams(new ViewGroup.LayoutParams(-2,-2));
         }
 
-        /** Hands text (null: nothing in this corner) to the present. True = the present draws the overlay, so the on-screen views hide */
-        boolean host(CharSequence text) {
+        /** The tag is static. Readings are immutable so unchanged samples skip the upload. */
+        boolean host(Object value) {
             int st = Native.overlayState();
             if (st < 0) { sent = false; return false; }
-            String k = text == null ? null : key(text);
-            if (!sent || !Objects.equals(k, key)) {
-                key = k;
-                sent = text == null ? Native.overlaySet(slot, null, 0, 0, 0) : draw(text);
+            if (!sent || !Objects.equals(value, key)) {
+                key = value;
+                sent = value == null ? Native.overlaySet(slot, null, 0, 0, 0) : draw(value);
                 st = Native.overlayState();
             }
             return sent && st == 1;
         }
 
-        private boolean draw(CharSequence text) {
-            view.setText(text);
+        private boolean draw(Object value) {
+            if (view instanceof Sundial dial) dial.update((Sundial.Reading)value,width);
             int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
             view.measure(any, any);
             int w = view.getMeasuredWidth(), h = view.getMeasuredHeight();
             if (w <= 0 || h <= 0) return Native.overlaySet(slot, null, 0, 0, 0);
             view.layout(0, 0, w, h);
-            int bw = w + inL, bh = h + inT + inB;
+            int bw = w, bh = h;
             if (bm == null || bm.getWidth() < bw || bm.getHeight() < bh) {   // a little larger than asked, so a block a few pixels wider does not need a new one
                 bm = Bitmap.createBitmap(Math.max(bw + 32, bm != null ? bm.getWidth() : 0), Math.max(bh + 16, bm != null ? bm.getHeight() : 0), Bitmap.Config.ARGB_8888);
                 canvas = new Canvas(bm);
                 px = ByteBuffer.allocateDirect(bm.getByteCount());
             }
             bm.eraseColor(Color.TRANSPARENT);
-            canvas.save();
-            canvas.translate(inL, inT);
             int save = canvas.saveLayerAlpha(0, 0, w, h, Math.round(view.getAlpha() * 255));   // the view's own alpha, which its parent applies on screen
             view.draw(canvas);
             canvas.restoreToCount(save);
-            canvas.restore();
             px.rewind();
             bm.copyPixelsToBuffer(px);   // premultiplied RGBA bytes, as the present blends them
             return Native.overlaySet(slot, px, bw, bh, bm.getRowBytes());

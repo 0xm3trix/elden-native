@@ -13,6 +13,8 @@ nxGames.each { g ->
     if (!(g ==~ /[0-9A-F]{16}/)) throw new GradleException("nxGames: each game must be a title ID (16 upper-case hex digits), not $g")
 }
 // -PnxPlay=true builds a second app (dev.eldennative.android, "Elden Native") that installs beside the test app, so test installs leave it alone
+def dualStage = providers.gradleProperty('nxPs4Stage').orNull
+def isolatedPs4 = dualStage && providers.gradleProperty('nxPs4Main').orNull != 'true'
 def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Elden Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
@@ -245,14 +247,16 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.eldennative.android' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
-        resValue 'string', 'app_name', nxPlay || nxLive ? 'Elden Native' : nxApp ? nxLabel : 'Elden Native test'
+        if (dualStage) testInstrumentationRunner 'dev.unchartedg2.game.DualProbe'
+        applicationId isolatedPs4 ? 'dev.eldennative.android.dual' : nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.eldennative.android' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
+        resValue 'string', 'app_name', isolatedPs4 ? 'Elden Native Dual' : nxPlay || nxLive ? 'Elden Native' : nxApp ? nxLabel : 'Elden Native test'
         minSdk nxMinSdk
         targetSdk 35
         versionCode nxVersionCode
         versionName nxVersion
         ndk { abiFilters 'arm64-v8a' }
         // The games this APK runs, with what the launcher needs of their profiles (Profile.java)
+        buildConfigField 'boolean', 'NX_PS4', dualStage ? 'true' : 'false'
         buildConfigField 'String', 'NX_PROFILES', "\"$nxProfiles\""
         buildConfigField 'String', 'NX_COMMIT', "\"${commit ?: 'unknown'}\""
         buildConfigField 'String', 'NX_BRANCH', "\"${branch ?: 'unknown'}\""
@@ -286,9 +290,11 @@ android {
         buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
         externalNativeBuild {
             cmake {
+                if (dualStage) arguments "-DPS4_STAGE=${file(dualStage).absolutePath.replace((char)92, (char)47)}"
+                arguments "-DEN_DUAL=${dualStage ? 'ON' : 'OFF'}"
                 arguments "-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                 // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook']))
+                targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook'] + (dualStage ? ['ps4platform'] : [])))
             }
         }
     }
@@ -296,11 +302,18 @@ android {
     // The icon's variant badge: a "T" dot on the test app, none on the play app (res/drawable/ic_launcher_badge*.xml)
     sourceSets {
         main {
+            if (dualStage) {
+                manifest.srcFile file("${dualStage}/AndroidManifest.xml")
+                java.srcDirs += ['src/dual/java', file("${dualStage}/java")]
+                jniLibs.srcDir file("${dualStage}/jniLibs")
+                assets.srcDir file("${dualStage}/assets")
+            }
             if (nxTurnipAssets) assets.srcDir(file(nxTurnipAssets))
             assets.srcDir(layout.buildDirectory.dir('generated/cheats_assets'))
             res.srcDirs += nxPlay || nxLive ? 'src/variant-play/res' : 'src/variant-test/res'
             java.srcDirs += 'src/ondevice/java'
         }
+        if (dualStage) androidTest.java.srcDir 'src/dual/androidTest'
         // The service and its permissions, merged over the main manifest (a build type's manifest is an overlay)
         release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
         debug { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
@@ -320,7 +333,7 @@ android {
         cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' }
     }
     packaging {
-        jniLibs { useLegacyPackaging false }   // stored uncompressed and 16 KB-aligned in the APK, mapped in place
+        jniLibs { useLegacyPackaging = dualStage != null }   // Only dual needs extracted PS4 helpers and driver libraries
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

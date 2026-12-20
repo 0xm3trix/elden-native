@@ -30,6 +30,7 @@ __attribute__((visibility("default"))) void nxhost_picture_place(float x, float 
 // The launcher's overlay drawn into each presented image (vka_present.c ovl_draw), so the app's window over the SurfaceView stays still: slot 0 the top-centre block (the build tag),
 // 1 the bottom-left one (the frame rate and the other items); px rows of stride bytes, w x h premultiplied RGBA8 pixels (an Android ARGB_8888 bitmap's), copied; px NULL or
 // w 0 empties the slot. Taken from the next present. 1 = the present takes it, 0 = it does not (DM_VK_OVERLAY=0, or its image or pipeline failed): the launcher shows it
+__attribute__((visibility("default"))) void nxhost_overlay_position(int slot, int x, int y);
 __attribute__((visibility("default"))) int nxhost_overlay_set(int slot, const void *px, int w, int h, int stride);
 // 1 = the present has drawn the overlay (the launcher hides its own views), 0 = not yet, -1 = it does not (the launcher's views show it)
 __attribute__((visibility("default"))) int nxhost_overlay_state(void);

@@ -24,14 +24,18 @@ final class EldenHome extends LinearLayout {
     private final MainActivity a;
     private final boolean wide;
     final Ui.Action primary;
+    final boolean ps4, ps4Ready;
     private final FrameLayout launchFrame;
     final TextView status;
     final LinearLayout info;
     private final View dot, settings;
 
-    EldenHome(MainActivity a, Game g, OnClickListener github, OnClickListener options) {
+    EldenHome(MainActivity a, Game g, OnClickListener github) {
         super(a);
         this.a = a;
+        ps4 = HomeEdition.ps4(a);
+        ps4Ready = ps4 && HomeEdition.ready(a);
+        boolean installed = ps4 ? ps4Ready : g != null;
         setOrientation(VERTICAL);
         wide = getResources().getConfiguration().screenWidthDp > getResources().getConfiguration().screenHeightDp;
         LinearLayout header = Ui.row(a);
@@ -45,8 +49,8 @@ final class EldenHome extends LinearLayout {
         version.setGravity(Gravity.CENTER_VERTICAL);
         version.setLetterSpacing(.06f);
         header.addView(version, new LayoutParams(0, -1, 1));
+        if (HomeEdition.DUAL) header.addView(HomeEdition.selector(a, ps4));
         header.addView(tool(R.drawable.ic_github, R.string.er_github, github));
-        if (g != null) header.addView(tool(R.drawable.ic_more, R.string.game_game_options, options));
 
         ScrollView scroll = new ScrollView(a);
         scroll.setFillViewport(true);
@@ -88,32 +92,36 @@ final class EldenHome extends LinearLayout {
         status.setGravity(Gravity.CENTER);
         status.setVisibility(GONE);
         info.addView(status);
-        if (g == null) {
-            TextView hint = text(Tx.s(R.string.er_choose_game), 15, IVORY);
+        if (!installed) {
+            TextView hint = text(ps4 ? "Select a PS4 game folder or install a .pkg to get started." : Tx.s(R.string.er_choose_game), 15, IVORY);
             hint.setPadding(0, 0, 0, dp(16));
             info.addView(hint);
         }
         menu.addView(info, new LayoutParams(-1, -2));
 
         int rowHeight = wide ? Math.max(48, Math.min(60, height / 8)) : Math.max(52, Math.min(68, width / 6));
-        primary = entry(g == null ? R.drawable.ic_add : R.drawable.ic_play,
-                g == null ? R.string.home_add_game : R.string.home_checking, rowHeight, true,
-                v -> { if (g == null) a.addGame(); else a.launch(g); });
+        primary = entry(!installed ? R.drawable.ic_add : R.drawable.ic_play,
+                !installed ? R.string.home_add_game : ps4 ? R.string.er_launch : R.string.home_checking, rowHeight, true,
+                v -> {
+                    if (ps4) HomeEdition.open(a, installed ? "play" : "setup");
+                    else if (g == null) a.addGame();
+                    else a.launch(g);
+                });
         // PadFocus owns the action foreground. Keep the animation independent of its focus ring.
         launchFrame = new FrameLayout(a);
         launchFrame.addView(primary, new FrameLayout.LayoutParams(-1, -2));
         menu.addView(launchFrame, new LayoutParams(-1, -2));
-        if (g != null) {
+        if (installed) {
             launchFrame.setForeground(new LaunchGlitter(launchFrame, primary, Tx.s(R.string.er_launch)));
             primary.setEnabled(false);
-            primary.setOnLongClickListener(v -> { options.onClick(v); return true; });
+            if (ps4) primary.setOnLongClickListener(v -> { HomeEdition.open(a, "setup"); return true; });
             menu.addView(entry(R.drawable.ic_speed, R.string.game_performance, rowHeight, false,
-                    v -> GameSettings.open(a, g)), new LayoutParams(-1, -2));
+                    v -> { if (ps4) HomeEdition.open(a, "performance"); else GameSettings.open(a, g); }), new LayoutParams(-1, -2));
             menu.addView(entry(R.drawable.er_save, R.string.game_saves, rowHeight, false,
-                    v -> GameSettings.openSaves(a, g)), new LayoutParams(-1, -2));
+                    v -> { if (ps4) HomeEdition.open(a, "saves"); else GameSettings.openSaves(a, g); }), new LayoutParams(-1, -2));
         }
         FrameLayout box = new FrameLayout(a);
-        settings = entry(R.drawable.ic_settings, R.string.home_settings, rowHeight, false, v -> a.page(true));
+        settings = entry(R.drawable.ic_settings, R.string.home_settings, rowHeight, false, v -> { if (ps4) HomeEdition.open(a, "settings"); else a.page(true); });
         box.addView(settings, new FrameLayout.LayoutParams(-1, -2));
         dot = new View(a);
         dot.setBackground(Ui.round(GOLD, dp(6), 0, 0));
@@ -123,7 +131,8 @@ final class EldenHome extends LinearLayout {
         box.addView(dot, badge);
         menu.addView(box, new LayoutParams(-1, -2));
         updateDot();
-        if (g == null) focusPrimary();
+        if (ps4Ready) checked();
+        else if (g == null) focusPrimary();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

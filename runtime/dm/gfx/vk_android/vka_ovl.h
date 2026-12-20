@@ -11,12 +11,12 @@ enum { VKO_TOP_LEFT = 0, VKO_TOP_RIGHT = 1, VKO_BOTTOM_LEFT = 2, VKO_BOTTOM_RIGH
 typedef struct { int x, y, w, h; float pc[6]; } vko_draw;   // the viewport (whole pixels of the swapchain image) and the push constants
 
 // 1 = something to draw (o filled), 0 = an empty block or display. A block larger than the display is cut to it (its top-left part stays)
-static inline int vko_place(int pre, int W, int H, int ew, int eh, int corner, int bw, int bh, int tw, int th, int ty, vko_draw *o) {
+static inline int vko_place_at(int pre, int W, int H, int ew, int eh, int dx, int dy, int bw, int bh, int tw, int th, int ty, vko_draw *o) {
     if (bw > ew) bw = ew;
     if (bh > eh) bh = eh;
     if (bw <= 0 || bh <= 0 || tw <= 0 || th <= 0) return 0;
-    int dx = corner == VKO_TOP_CENTER ? (ew - bw) / 2 : (corner & 1 ? ew - bw : 0);
-    int dy = corner & 2 ? eh - bh : 0;   // the block on the display
+    dx = dx < 0 ? 0 : dx > ew - bw ? ew - bw : dx;
+    dy = dy < 0 ? 0 : dy > eh - bh ? eh - bh : dy;
     int a, b, c, d, e, f;   // the block's own (ul, vl) = (a px + b py + e, c px + d py + f) for the viewport's (px, py)
     switch (pre) {
     case VKO_ROT90:  o->x = W - (dy + bh); o->y = dx; o->w = bh; o->h = bw; a = 0; b = 1; e = 0; c = -1; d = 0; f = 1; break;
@@ -27,4 +27,10 @@ static inline int vko_place(int pre, int W, int H, int ew, int eh, int corner, i
     float su = (float)bw / tw, sv = (float)bh / th, ov = (float)ty / th;
     o->pc[0] = su * a; o->pc[1] = su * b; o->pc[2] = sv * c; o->pc[3] = sv * d; o->pc[4] = su * e; o->pc[5] = ov + sv * f;
     return 1;
+}
+
+static inline int vko_place(int pre, int W, int H, int ew, int eh, int corner, int bw, int bh, int tw, int th, int ty, vko_draw *o) {
+    int dx = corner == VKO_TOP_CENTER ? (ew - bw) / 2 : (corner & 1 ? ew - bw : 0);
+    int dy = corner & 2 ? eh - bh : 0;   // the block on the display
+    return vko_place_at(pre, W, H, ew, eh, dx, dy, bw, bh, tw, th, ty, o);
 }

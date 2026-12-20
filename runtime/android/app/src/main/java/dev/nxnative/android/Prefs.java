@@ -60,9 +60,7 @@ final class Prefs {
     static boolean clean(Context c) { return of(c).getBoolean("clean", false); }
     static void clean(Context c, boolean on) { of(c).edit().putBoolean("clean", on).commit(); }
 
-    /** One item of the overlay (Overlay.ITEMS); all on by default, shown only while the overlay is on */
-    static boolean overlayItem(Context c, String key) { return of(c).getBoolean("overlay_" + key, true); }
-    static void overlayItem(Context c, String key, boolean on) { of(c).edit().putBoolean("overlay_" + key, on).commit(); }
+    static boolean showBuildVersion(Context c) { return of(c).getBoolean("overlay_tag", true); }
 
     /**
      * The "Building shaders (N)" label over the game (LayerStatus.shown): Off, the count alone (default: tiny, it says the game is still filling its shaders and no more), or the full words.

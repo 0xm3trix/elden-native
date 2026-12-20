@@ -25,7 +25,7 @@ final class MobileArtwork {
             new int[]{0xfffff7cb, 0x99ffb737, 0x00ffa526}, new float[]{0, .25f, 1}, Shader.TileMode.CLAMP);
     private final RadialGradient thumb = new RadialGradient(0, 0, 45,
             new int[]{0x88665e52, 0x88837461, 0xfffbe4b2}, new float[]{0, .92f, 1}, Shader.TileMode.CLAMP);
-    private final Path arrow = new Path();
+    private final Path arrow = new Path(), triangle = new Path();
 
     private final Path mote = new Path();
     private final RectF bounds = new RectF(-128, -128, 128, 128);
@@ -170,9 +170,35 @@ final class MobileArtwork {
         paint.setColor(0xff080707);
         paint.setAlpha(alpha);
         c.drawCircle(bx, by, badge * .93f, paint);
-        paint.setColor(0xffffedc6);
+        paint.setColor(switch (label) {
+            case "×" -> 0xff73adff;
+            case "○" -> 0xffff626b;
+            case "△" -> 0xff54e6ae;
+            case "□" -> 0xffff90cf;
+            default -> 0xffffedc6;
+        });
         paint.setAlpha(alpha);
-        paint.setTextSize(badge * (label.length() == 1 ? 1.23f : .97f));
+        if (label.length() == 1 && "×○△□".contains(label)) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(badge * .14f);
+            float r = badge * .53f;
+            if ("○".equals(label)) c.drawCircle(bx, by, r, paint);
+            else if ("□".equals(label)) c.drawRect(bx-r, by-r, bx+r, by+r, paint);
+            else if ("×".equals(label)) {
+                c.drawLine(bx-r, by-r, bx+r, by+r, paint);
+                c.drawLine(bx-r, by+r, bx+r, by-r, paint);
+            } else {
+                triangle.reset();
+                triangle.moveTo(bx, by - r * 1.2f);
+                triangle.lineTo(bx - r, by + r * .85f);
+                triangle.lineTo(bx + r, by + r * .85f);
+                triangle.close();
+                c.drawPath(triangle, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            return;
+        }
+        paint.setTextSize(badge * (label.length() == 1 ? 1.23f : label.length() == 2 ? .97f : .69f));
         c.drawText(label, bx, by - (paint.ascent() + paint.descent()) * .5f, paint);
     }
 }

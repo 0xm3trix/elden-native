@@ -504,7 +504,12 @@ static pthread_mutex_t g_omu = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint8_t *px; int w, h, cap; } g_oin[OVL_SLOTS];   // the blocks as set (under g_omu): tightly packed RGBA8, premultiplied
 static uint64_t g_ogen;                                           // bumped by every set (under g_omu)
 static _Atomic int g_ostate;                                      // 1 = drawn into an image, 0 = not yet, -1 = cannot (a resource or the pipeline failed)
-static const int g_ocorner[OVL_SLOTS] = {VKO_TOP_CENTER, VKO_BOTTOM_LEFT};
+// Moving the overlay changes the viewport only. Never upload a screen-sized transparent margin.
+static _Atomic uint32_t g_origin[OVL_SLOTS];
+void nxhost_overlay_position(int slot, int x, int y) {
+    if ((unsigned)slot < OVL_SLOTS)
+        atomic_store(&g_origin[slot], ((uint32_t)x << 16) | (uint16_t)y);
+}
 static struct {
     VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; int fresh;     // the overlay image: the blocks one below the other (rows y[s]..)
     VkBuffer buf[NFRAME]; VkDeviceMemory bmem[NFRAME]; void *map[NFRAME]; VkDeviceSize bcap;   // frame k's upload
@@ -629,9 +634,11 @@ static void ovl_draw(VkCommandBuffer cb, unsigned k, uint32_t idx) {
     if (!g_ovl.img) return;
     int ew = (int)(rot_quarter(g_pre) ? g_ext.height : g_ext.width), eh = (int)(rot_quarter(g_pre) ? g_ext.width : g_ext.height);   // the display, as the user sees it
     vko_draw d[OVL_SLOTS]; int nd = 0;
-    for (int s = 0; s < OVL_SLOTS; s++)
-        if (vko_place((int)g_pre, (int)g_ext.width, (int)g_ext.height, ew, eh, g_ocorner[s], g_ovl.w_[s], g_ovl.h_[s], (int)g_ovl.w, (int)g_ovl.h, g_ovl.y[s], &d[nd]))
+    for (int s = 0; s < OVL_SLOTS; s++) {
+        uint32_t pos = atomic_load(&g_origin[s]);
+        if (vko_place_at((int)g_pre, (int)g_ext.width, (int)g_ext.height, ew, eh, pos >> 16, pos & 65535, g_ovl.w_[s], g_ovl.h_[s], (int)g_ovl.w, (int)g_ovl.h, g_ovl.y[s], &d[nd]))
             nd++;
+    }
     if (!nd) return;
     vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,

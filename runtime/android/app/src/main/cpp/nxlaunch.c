@@ -54,6 +54,7 @@ void nxhost_motion_sens(float factor);
 #pragma weak nxhost_audio_route_changed
 #pragma weak nxhost_fps
 #pragma weak nxhost_overlay_set
+#pragma weak nxhost_overlay_position
 #pragma weak nxhost_overlay_state
 #pragma weak nxhost_framegen_configure
 #pragma weak nxhost_framegen_set
@@ -427,6 +428,11 @@ JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Native_fps(JNIEnv *env, jcl
     int r = nxhost_fps(v, n);
     (*env)->SetFloatArrayRegion(env, out, 0, n, v);
     return r ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_overlayPosition(JNIEnv *env, jclass cls, jint slot, jint x, jint y) {
+    (void)env; (void)cls;
+    if (nxhost_overlay_position) nxhost_overlay_position(slot, x, y);
 }
 
 // The overlay's blocks for the present to draw into the game's images (nxhost_overlay_set): px a direct ByteBuffer of stride-byte rows (an ARGB_8888 bitmap's pixels), null

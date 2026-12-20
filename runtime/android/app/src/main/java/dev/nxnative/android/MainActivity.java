@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private final List<Game> games = new ArrayList<>();
     private LinearLayout gameBox;   // the game cards (refresh)
     private View accessCard;
+    private TextView accessMessage;
     private BananaBackgroundView bananas;   // the drifting swords behind the screen
     private Ui.Setting overlayRow, updateRow;
     /** The update dot on the dock's Settings button (Updater.dot) */
@@ -101,6 +102,11 @@ public final class MainActivity extends Activity {
     /** Rotation, a window resize: the same page again */
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        if (settingsPage && HomeEdition.ps4(this) && c.screenWidthDp >= 600) {
+            page(false);
+            if (resumed) HomeEdition.open(this, "settings");
+            return;
+        }
         int y = settingsGame != null ? scrollY() : 0;
         build();
         if (settingsGame != null) scrollTo(y);
@@ -169,6 +175,13 @@ public final class MainActivity extends Activity {
     /** A controller: B goes back one level (a game's page or Settings to Home), L1 / R1 switch a game page's tabs; the rest is Android's focus (D-pad, A) */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
+        if (settingsPage && HomeEdition.ps4(this) &&
+                (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0)
+                HomeEdition.openSection(this, k == KeyEvent.KEYCODE_BUTTON_L1
+                        ? HomeEdition.Category.ABOUT : HomeEdition.Category.FOLDER);
+            return true;
+        }
         if (PadFocus.isBack(k) && (settingsPage || usersPage || settingsGame != null || advancedOpen)) {
             if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
             return true;
@@ -283,7 +296,10 @@ public final class MainActivity extends Activity {
         if (advancedOpen) { accessCard = null; gameBox = null; overlayRow = null; AdvancedPage.build(this, content, advancedTitleId, advancedName, this::closeAdvanced); }
         else if (settingsGame != null) { accessCard = null; gameBox = null; overlayRow = null; GameSettings.build(this, content, settingsGame, this::gameSettingsAgain, () -> page(false)); }
         else if (usersPage) { accessCard = null; gameBox = null; overlayRow = null; UsersUi.build(this, content, usersEdit); }
-        else if (settingsPage) buildSettings(content);
+        else if (settingsPage && HomeEdition.ps4(this)) {
+            accessCard = null; gameBox = null; overlayRow = null;
+            HomeEdition.settingsList(this, content);
+        } else if (settingsPage) buildSettings(content);
         else buildHome(content);
         updateSystemBars();
         hint = new HintBar(this);
@@ -600,7 +616,8 @@ public final class MainActivity extends Activity {
         LinearLayout c = Ui.card(this);
         c.setBackground(Ui.round(Ui.col(this, R.color.bn_warn_tint), dp(20), Ui.col(this, R.color.bn_banana_deep), dp(1)));
         c.addView(Ui.heading(this, Tx.s(R.string.home_allow_file_access)));
-        Ui.add(c, Ui.body(this, Tx.s(R.string.home_needed_to_read_a_dump)), 4);
+        accessMessage = Ui.body(this, "");
+        Ui.add(c, accessMessage, 4);
         Ui.add(c, Ui.button(this, Tx.s(R.string.home_allow), Ui.Kind.PRIMARY, v -> openAccessSettings()), 14, Ui.wrap());
         return c;
     }
@@ -831,19 +848,7 @@ public final class MainActivity extends Activity {
         help.addView(new Ui.Setting(this, R.drawable.ic_build, Tx.s(R.string.er_developer), v -> developerOptions()).chevron(this).view);
 
         Ui.add(content, Ui.section(this, Tx.s(R.string.common_about)), Ui.SECTION_GAP);
-        LinearLayout about = Ui.add(content, Ui.card(this), 8);
-        Ui.add(about, Ui.badge(this, 56), 0, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        Ui.add(about, Ui.heading(this, Tx.s(R.string.settings_banana_native_version, BuildConfig.VERSION_NAME)), 10);
-        Ui.add(about, Ui.small(this, Tx.s(R.string.er_description)), 6);
-        LinearLayout links = settingsCard(content);
-        links.addView(new Ui.Setting(this, R.drawable.ic_github, Tx.s(R.string.er_project),
-                v -> openLink(UpdateCheck.PROJECT_URL)).chevron(this).view);
-        links.addView(new Ui.Setting(this, R.drawable.er_bug, Tx.s(R.string.er_report),
-                v -> openLink(UpdateCheck.PROJECT_URL + "/issues/new")).chevron(this).view);
-        links.addView(new Ui.Setting(this, R.drawable.ic_github, "MaliBridge by ASEbrahim",
-                v -> openLink("https://github.com/ASEbrahim/MaliBridge")).chevron(this).view);
-        links.addView(new Ui.Setting(this, R.drawable.er_info, Tx.s(R.string.er_credits),
-                v -> openLink(UpdateCheck.PROJECT_URL + "/blob/main/LICENSE")).value(Tx.s(R.string.er_credit_note)).chevron(this).view);
+        AboutPage.add(this, content, null);
         refreshSettings();
     }
 
@@ -896,9 +901,7 @@ public final class MainActivity extends Activity {
         updateRow.value(Updater.versionText(this));
         boolean ov = Prefs.overlay(this);
         if (overlayRow.toggle.isChecked() != ov) overlayRow.toggle.setChecked(ov);
-        int n = 0;
-        for (String[] it : Overlay.ITEMS) if (Prefs.overlayItem(this, it[0])) n++;
-        overlayRow.value(ov ? Tx.s(R.string.home_on_n_of_m_items, n, Overlay.ITEMS.length) : Tx.s(R.string.game_off));
+        overlayRow.value(ov ? Tx.s(HudLayout.styleName(Overlay.style(Prefs.of(this)))) : Tx.s(R.string.game_off));
     }
 
     private boolean immersiveLandscape;
@@ -987,7 +990,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         GameReturn.homeInRecents(this, true);   // Home's card in Recents again (a game's screen leaves it out while it shows: one card, the game's)
-        if (gameBox != null && Game.load(this).size() != games.size()) refresh();   // a card FrontendLaunch added while Home was in the background
+        if (gameBox != null && (Game.load(this).size() != games.size()
+                || titleMenu != null && titleMenu.ps4 && titleMenu.ps4Ready != HomeEdition.ready(this))) refresh();   // a card FrontendLaunch added while Home was in the background
         onResumeViews();
         Ondevice.resume(this);
         Updater.resume(this);   // back from "Install unknown apps" with an update download waiting
@@ -997,7 +1001,7 @@ public final class MainActivity extends Activity {
     }
 
     private void onResumeViews() {
-        if (accessCard != null) accessCard.setVisibility(Environment.isExternalStorageManager() || !listNeedsAccess() ? View.GONE : View.VISIBLE);
+        updateAccessCard();
         bananas.setRunning(true);
         refreshSettings();
         workTick();
@@ -1090,6 +1094,7 @@ public final class MainActivity extends Activity {
         games.clear();
         games.addAll(Game.load(this));
         if (gameBox == null) return;
+        updateAccessCard();
         boolean title = !Ondevice.showing()
                 && (games.isEmpty() || games.size() == 1 && EldenResolution.supports(games.get(0).titleId));
         addFab.setVisibility(!title && canAddGame() ? View.VISIBLE : View.GONE);
@@ -1101,8 +1106,8 @@ public final class MainActivity extends Activity {
             gameBox.setPadding(0, 0, 0, 0);
             workTiles.clear();
             selectedTile = null;
-            Game g = games.isEmpty() ? null : games.get(0);
-            titleMenu = new EldenHome(this, g, v -> openLink(UpdateCheck.PROJECT_URL), v -> optionsMenu(g));
+            Game g = HomeEdition.ps4(this) || games.isEmpty() ? null : games.get(0);
+            titleMenu = new EldenHome(this, g, v -> openLink(UpdateCheck.PROJECT_URL));
             gameBox.addView(titleMenu, new LinearLayout.LayoutParams(-1, -1));
             if (g != null) check(g, titleMenu.status, titleMenu.primary, titleMenu.info);
             hintUpdate();
@@ -1152,17 +1157,12 @@ public final class MainActivity extends Activity {
     /** Home's games in the player's order; a game not in it goes last */
     private List<Game> shownGames() { return GameOrder.sort(games, Prefs.gameOrder(this), Game::orderId); }
 
-    /**
-     * A game's options, from a long press on its tile (Hold X or Y on a controller): Move (a reorder mode, below), Set cover image (and Reset cover when it has one: CoverUi)
-     * and Remove game (GameDelete). A tile being prepared keeps its job sheet on a long press (workTile)
-     */
+    /** Long-press actions for legacy library tiles. */
     private void optionsMenu(Game g) {
         if (moveId != null) return;
         List<String> labels = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         if (shownGames().size() > 1) { labels.add(Tx.s(R.string.home_move_game)); acts.add(() -> startMove(g)); }
-        labels.add(Tx.s(R.string.game_cover_set)); acts.add(() -> CoverUi.start(this, g));
-        if (CoverUi.has(this, g)) { labels.add(Tx.s(R.string.game_cover_reset)); acts.add(() -> CoverUi.reset(this, g)); }
         labels.add(Tx.s(R.string.home_rename_game)); acts.add(() -> renameGame(g));
         if (Game.renamed(this, g)) { labels.add(Tx.s(R.string.home_reset_name)); acts.add(() -> { Game.rename(this, g, ""); refresh(); }); }
         labels.add(Tx.s(R.string.home_delete_game_menu)); acts.add(() -> GameDelete.ask(this, g));
@@ -1254,7 +1254,8 @@ public final class MainActivity extends Activity {
         } else if (onHome()) {
             View f = getCurrentFocus();
             boolean onTile = f != null && f.getTag() instanceof TileInfo;
-            if (canAddGame()) { if (pad) hint.set(new String[] {"A", Tx.s(R.string.home_add_game)}); else hint.set(); }
+            if (titleMenu != null && titleMenu.ps4) hint.set();
+            else if (canAddGame()) { if (pad) hint.set(new String[] {"A", Tx.s(R.string.home_add_game)}); else hint.set(); }
             else if (pad && onTile) hint.set(new String[] {"A", Tx.s(R.string.hint_open)}, new String[] {"X", Tx.s(R.string.hint_options_hold)});
             else hint.set();
         } else if (pad) hint.set(new String[] {"A", Tx.s(R.string.hint_select)}, new String[] {"B", Tx.s(R.string.hint_back)});
@@ -1784,7 +1785,7 @@ public final class MainActivity extends Activity {
         Ui.add(content, Ui.button(this, Tx.s(R.string.home_delete_game), Ui.Kind.DANGER, v -> GameDelete.ask(this, g)), 8, Ui.wrap());
     }
 
-    private void openAccessSettings() {
+    void openAccessSettings() {
         try {
             startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
@@ -1795,12 +1796,16 @@ public final class MainActivity extends Activity {
     /** A game in app storage (Copy into the app, GameCopy) or a .nup picked in place (PickedNup: its stand-in path is in app storage) is read without All files access */
     boolean needAccess(File game) { return (game == null || !CopyPlan.inApp(AppStorage.root(this), game.getPath())) && needAccess(); }
 
-    /** Whether Home's access card is worth showing: no game yet, or one that is read where it is by its path */
-    private boolean listNeedsAccess() {
-        List<Game> l = Game.load(this);
-        if (l.isEmpty()) return true;
-        for (Game g : l) if (!CopyPlan.inApp(AppStorage.root(this), g.gameDir)) return true;
-        return false;
+    // Changing edition refreshes Home without recreating its permission card.
+    private void updateAccessCard() {
+        if (accessCard == null) return;
+        boolean ps4 = HomeEdition.ps4(this);
+        boolean show = !Environment.isExternalStorageManager()
+                && (ps4 || games.isEmpty() || games.stream().anyMatch(
+                        g -> !CopyPlan.inApp(AppStorage.root(this), g.gameDir)));
+        accessCard.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) accessMessage.setText(Tx.s(ps4 ? R.string.home_ps4_file_access
+                : R.string.home_needed_to_read_a_dump));
     }
 
     /** A game copied into the app (Add game › Copy into the app): it is added as a picked one */
@@ -1829,6 +1834,7 @@ public final class MainActivity extends Activity {
 
     /** Add game: the dump is a folder (base/, updates/) or one .nup file (NUP.md); the user says which, then the system picker opens for it */
     void addGame() {
+        if (HomeEdition.ps4(this)) { HomeEdition.open(this, "setup"); return; }
         if (!canAddGame()) return;
         if (!Environment.isExternalStorageManager()) { addWithoutAccess(); return; }
         new PadFocus.Builder(this).setTitle(Tx.s(R.string.home_add_game_your_dump_is))
@@ -2379,11 +2385,10 @@ public final class MainActivity extends Activity {
         startActivity(intent);
     }
 
-    /** The overlay's master switch and its items (Overlay.rows); the main screen's switch follows the master switch */
     private void overlayItems() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        Overlay.rows(this, box, null);
+        HudLayout.launcherRows(box);
         Ui.sheet(this, Tx.s(R.string.home_overlay), box).setPositiveButton(Tx.s(R.string.common_done), null).setOnDismissListener(d -> refreshSettings()).show();
     }
 

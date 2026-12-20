@@ -28,7 +28,7 @@ import android.widget.TextView;
  * held upright: stacked) the section takes the menu's place. There is no tab bar: the side menu is the only way between sections (and a controller's L / R).
  * The sections hold the frame rate cap (Native.fpsCapSet), frame generation (Lsfg.rows, Native.frameGenSet), the Upscaler and the dynamic resolution (GameUpscaler.rows, DrsSlider),
  * Game resolution (resolutionRow, in Display: live for a game with graphics_scale rows), the picture (Fit / Stretch, its size and position: GameActivity.picture,
- * TouchControls.positionRows), the overlay's items (Overlay.rows), which gamepad is Player 1 (PadOrder), the on-screen controls' rows (TouchControls.controlRows), the panel's own
+ * TouchControls.positionRows), the HUD controls (HudLayout.rows), which gamepad is Player 1 (PadOrder), the on-screen controls' rows (TouchControls.controlRows), the panel's own
  * size and text size (PanelLook), and a shortcut to this game's Button mapping (which applies at the next start). Every other change applies at once, without going back to the
  * launcher, and is kept for the next start.
  * Back (the phone's button or its edge swipe) and a controller (PadPanel: Home, or − and + held; Settings › Controller: in-game panel) open the menu (openMenu). A long press on
@@ -79,9 +79,17 @@ final class SidePanel extends FrameLayout {
     private final Runnable repeat = this::repeatTick;
     private View lit;   // the view with the focus frame
     /** GameActivity: the game's held buttons released when the drawer opens (releaseGameInput) */
-    Runnable onOpen;
+    Runnable onOpen, onClose;
 
     /** The rows GameActivity adds from its on-screen controls (TouchControls) */
+    interface Alternate extends Rows {
+        String subtitle();
+        void performance(LinearLayout box);
+        void display(LinearLayout box);
+        void stop();
+        @Override default void position(LinearLayout box) {}
+    }
+
     interface Rows {
         void controls(LinearLayout box);   // TouchControls.controlRows
         void position(LinearLayout box);   // TouchControls.positionRows: the picture's position on this screen
@@ -95,7 +103,7 @@ final class SidePanel extends FrameLayout {
         act = a;
         this.rows = rows;
         float dp = getResources().getDisplayMetrics().density;
-        View scrim = new View(a);
+        scrim = new View(a);
         scrim.setBackgroundColor(0x66000000);
         scrim.setOnClickListener(v -> close());
         addView(scrim, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
@@ -150,7 +158,32 @@ final class SidePanel extends FrameLayout {
     /** The drawer shows: the game gets no pad input (GameActivity) */
     boolean isOpen() { return open || menuOpen; }
     /** Back (GameActivity.onBackPressed): one level up. A section goes back to the menu, the menu back to the game; with nothing showing the menu opens */
-    void back() { if (open) showMenu(); else if (menuOpen) close(); else openMenu(); }
+    private final View scrim;
+    private View hudEditor;
+    private HudLayout editingHud;
+
+    void editHud(HudLayout hud) {
+        if (editingHud != null) return;
+        editingHud = hud;
+        hudEditor = hud.editor(this);
+        drawer.setVisibility(INVISIBLE);
+        scrim.setVisibility(INVISIBLE);
+        addView(hudEditor,new LayoutParams(-1,-1));
+    }
+
+    void finishHud(boolean save) {
+        if (editingHud == null) return;
+        editingHud.finish(save);
+        editingHud = null;
+        removeView(hudEditor);
+        hudEditor = null;
+        heldDir = stickHeld = PadPanel.NONE;
+        removeCallbacks(repeat);
+        drawer.setVisibility(VISIBLE);
+        scrim.setVisibility(VISIBLE);
+    }
+
+    void back() { if (editingHud != null) finishHud(false); else if (open) showMenu(); else if (menuOpen) close(); else openMenu(); }
     /** Opened or closed by a controller (GameActivity: Home, or − and + held): the menu, its first row selected, out of touch mode */
     void padToggle() { if (isOpen()) close(); else { openMenu(); menuSelect(0); } }
 
@@ -159,8 +192,10 @@ final class SidePanel extends FrameLayout {
 
     /** The drawer slides out: back to the game */
     void close() {
+        finishHud(false);
         if (!isOpen()) return;
         open = menuOpen = false;
+        if (onClose != null) onClose.run();
         clearSelection();
         heldDir = stickHeld = PadPanel.NONE;
         removeCallbacks(repeat);
@@ -297,14 +332,19 @@ final class SidePanel extends FrameLayout {
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(title);
         TextView sub = new TextView(act);
-        GpuDriver.Info drv = GpuDriver.selected(act, game());   // what the launcher passed at the start (a DM_VK_DRIVER line in env.txt would win: the log's [vk] driver line says)
-        sub.setText(Tx.s(R.string.game_menu_gpu_driver, drv == null ? Tx.s(R.string.game_menu_system_driver) : drv.label()) + "\n" + game());
+        if (rows instanceof Alternate other) sub.setText(other.subtitle());
+        else {
+            GpuDriver.Info drv = GpuDriver.selected(act, game());   // what the launcher passed at the start (a DM_VK_DRIVER line in env.txt would win: the log's [vk] driver line says)
+            sub.setText(Tx.s(R.string.game_menu_gpu_driver, drv == null ? Tx.s(R.string.game_menu_system_driver) : drv.label()) + "\n" + game());
+        }
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14 * ts);
         sub.setTextColor(MENU_TEXT2);
         sub.setPadding(0, Math.round(8 * dp), 0, 0);
         header.addView(sub);
         menu.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         GameActivity ga = act instanceof GameActivity ? (GameActivity) act : null;
+        if (rows instanceof Alternate)
+            menuRow(R.drawable.ic_play, Tx.s(R.string.game_resume_the_game), -1, this::close);
         if (ga != null) {   // the game suspended (clock, graphics, threads, audio) until a tap on the screen, A / Start, or Resume here: GameActivity.pause
             if (ga.paused()) menuRow(R.drawable.ic_play, Tx.s(R.string.game_resume_the_game), -1, () -> { close(); ga.unpause(); });
             else menuRow(R.drawable.ic_pause, Tx.s(R.string.game_pause_the_game), -1, () -> { close(); ga.pause(); });
@@ -401,6 +441,7 @@ final class SidePanel extends FrameLayout {
     private void stopDialog() {
         padDialog(new AlertDialog.Builder(act).setTitle(Tx.s(R.string.game_stop_the_game_2)).setMessage(Tx.s(R.string.game_the_game_ends_unsaved_progress))
                 .setPositiveButton(Tx.s(R.string.common_stop), (d, w) -> {
+                    if (rows instanceof Alternate other) { other.stop(); return; }
                     if (act instanceof GameActivity) { ((GameActivity) act).stop(); return; }   // its screen and task go, and the process with them (GameActivity.endProcess)
                     Native.note("stopped by the user"); ExitWatch.stopped(); android.os.Process.killProcess(android.os.Process.myPid());
                 })
@@ -419,6 +460,12 @@ final class SidePanel extends FrameLayout {
         int dir = PadPanel.ofKey(k);
         if (dir != PadPanel.NONE) { if (press) press(dir); else if (up) release(dir); return true; }
         if (!press) return true;
+        if (editingHud != null) {
+            if (k == back) finishHud(false);
+            else if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) finishHud(true);
+            else if (k == KeyEvent.KEYCODE_BUTTON_L1 || k == KeyEvent.KEYCODE_BUTTON_R1) editingHud.switchItem();
+            return true;
+        }
         if (!open) {   // the menu's own selection: back closes the drawer, confirm presses the selected row (the first press with none only selects)
             if (k == back) close();
             else if (k == confirm || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
@@ -478,6 +525,7 @@ final class SidePanel extends FrameLayout {
      * confirm (activate), and a slider changes only while it is being adjusted (confirm starts and ends that: adjustStart), by left / right
      */
     private void move(int dir) {
+        if (editingHud != null) { editingHud.step(dir); return; }
         if (!open) {   // the menu: up / down select, right opens the selected section (as confirm does)
             if (dir == PadPanel.UP || dir == PadPanel.DOWN) menuStep(dir == PadPanel.UP ? -1 : 1);
             else if (dir == PadPanel.RIGHT && menuSel >= 0 && menuSection.get(menuSel) >= 0) { showPage(menuSection.get(menuSel)); post(this::ensureFocus); }
@@ -711,6 +759,15 @@ final class SidePanel extends FrameLayout {
         }
         fpsNow = lsfgNow = layerNow = null;
         caps = null;
+        if (rows instanceof Alternate other) {
+            switch (tab) {
+                case TAB_PERF -> other.performance(box);
+                case TAB_DISPLAY -> other.display(box);
+                case TAB_CONTROLS -> other.controls(box);
+                case TAB_GENERAL -> panelRows();
+            }
+            return;
+        }
         if (tab == TAB_DISPLAY) { display(); return; }
         if (tab == TAB_CONTROLS) { controls(); return; }
         if (tab == TAB_CHEATS) { cheatsPage(); return; }
@@ -870,7 +927,11 @@ final class SidePanel extends FrameLayout {
         picture();
 
         head(Tx.s(R.string.settings_overlay));
-        Overlay.rows(act, box, null);
+        if (act instanceof GameActivity game) {
+            var prefs = Prefs.of(act);
+            game.hud.rows(box,this,"overlay","overlay_tag",Overlay.style(prefs),
+                    index -> Overlay.style(prefs,index),game::hudOpacity,game::refreshHud);
+        }
     }
 
     /** Controls: Player 1, the on-screen controls, rumble, the phone's Motion sensitivity and the Button mapping shortcut */
@@ -1255,7 +1316,7 @@ final class SidePanel extends FrameLayout {
 
     /** Twice a second while open: what the game runs at, which caps it can hold, and the frame generation's state */
     private void refresh() {
-        if (!open) return;
+        if (!open || rows instanceof Alternate) return;
         if (layerNow != null) layerNow.setText(((GameActivity) act).layerLine());   // General's Shaders line
         if (tab != TAB_PERF) {   // only Performance and the Shaders line are live (showPage calls it again)
             removeCallbacks(tick);

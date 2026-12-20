@@ -104,6 +104,8 @@
     <string name="er_compatibility">Device compatibility</string>
     <string name="er_compat_note">Check your phone and graphics driver for Elden Ring.</string>
     <string name="er_developer">Developer options</string>
+    <string name="er_ps4_description">Run the PS4 edition of Elden Ring on Android using your own game files. Adjust performance, customize controls and manage your saves on this device.</string>
+    <string name="er_ps4_credit_note">Based on Elden Ring Daedalus by Erick Mendes and the Daedalus Emulator project.</string>
     <string name="er_description">Run Elden Ring Tarnished Edition on Android using your own game files. Prepare shaders, adjust performance and manage your saves on this device.</string>
     <string name="er_project">GitHub project</string>
     <string name="er_report">Report a bug</string>
@@ -152,6 +154,7 @@
     <string name="home_keep_both">Keep both</string>
     <string name="home_lossless_dll_installed">Lossless.dll installed</string>
     <string name="home_more">More</string>
+    <string name="home_ps4_file_access">Allow file access to select a PS4 game folder or install a .pkg file.</string>
     <string name="home_needed_to_read_a_dump">Needed to read a dump folder where it is. A .nup file works without it, and a dump folder can be copied into the app instead.</string>
     <string name="home_no_game_added">No game added</string>
     <string name="home_not_set">not set</string>
@@ -1273,6 +1276,18 @@
     <string name="game_reset_to_default">Reset to default</string>
     <string name="game_mapping_for_game_only">For %1$s only, from its next start. Reset: back to Settings\' mapping.</string>
     <string name="game_group_drag_to_move">%1$s: drag to move, a second finger to resize (%2$d %%)</string>
+    <string name="game_hud_show">Show performance HUD</string>
+    <string name="game_hud_version">Show build version</string>
+    <string name="game_hud_style">HUD style</string>
+    <string name="game_hud_minimal">Minimal</string>
+    <string name="game_hud_compact">Compact</string>
+    <string name="game_hud_full">Full</string>
+    <string name="game_hud_size_pct">HUD size %1$d%%</string>
+    <string name="game_hud_move">Move HUD</string>
+    <string name="game_hud_enable">Turn on the HUD before moving it.</string>
+    <string name="game_hud_drag">Drag the stats or version label</string>
+    <string name="game_hud_reset">Reset positions</string>
+    <string name="game_hud_opacity_pct">HUD opacity %1$d%%</string>
     <string name="game_opacity_pct">Opacity %1$d %%</string>
     <string name="game_dll_from">Lossless.dll from %1$s</string>
     <string name="game_dll_could_not_be_copied">Lossless.dll at %1$s could not be copied: %2$s</string>

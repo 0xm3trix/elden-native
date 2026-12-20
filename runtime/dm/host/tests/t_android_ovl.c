@@ -21,7 +21,7 @@ static void to_image(int pre, int ew, int eh, double X, double Y, double *ix, do
 int main(void) {
     const int pres[4] = {1, VKO_ROT90, VKO_ROT180, VKO_ROT270};
     const int ew = 2400, eh = 1080, bw = 130, bh = 210, tw = 192, th = 320, ty = 64;
-    for (int pi = 0; pi < 4; pi++) for (int corner = 0; corner <= VKO_TOP_CENTER; corner++) {
+    for (int pi = 0; pi < 4; pi++) for (int corner = 0; corner <= VKO_TOP_CENTER + 1; corner++) {
         int pre = pres[pi], quarter = pre == VKO_ROT90 || pre == VKO_ROT270, W = quarter ? eh : ew, H = quarter ? ew : eh;
         vko_draw o;
         CHECK(vko_place(pre, W, H, ew, eh, corner, bw, bh, tw, th, ty, &o), "pre %d corner %d: a block", pre, corner);
@@ -29,6 +29,10 @@ int main(void) {
         CHECK(o.w * o.h == bw * bh, "pre %d corner %d: the viewport is the block turned", pre, corner);
         int dx = corner == VKO_TOP_CENTER ? (ew - bw) / 2 : (corner & 1 ? ew - bw : 0);
         int dy = corner & 2 ? eh - bh : 0;
+        if (corner > VKO_TOP_CENTER) {
+            dx = 795; dy = 384;
+            CHECK(vko_place_at(pre,W,H,ew,eh,dx,dy,bw,bh,tw,th,ty,&o), "pre %d: moved HUD", pre);
+        }
         const int pts[5][2] = {{0, 0}, {bw - 1, 0}, {0, bh - 1}, {bw - 1, bh - 1}, {bw / 3, bh / 2}};
         for (int q = 0; q < 5; q++) {
             double X = dx + pts[q][0] + 0.5, Y = dy + pts[q][1] + 0.5, ix, iy;
@@ -54,6 +58,8 @@ int main(void) {
     CHECK(!vko_place(1, ew, eh, ew, eh, 0, 0, bh, tw, th, 0, &o), "no width: nothing");
     CHECK(!vko_place(1, ew, eh, ew, eh, 0, bw, 0, tw, th, 0, &o), "no height: nothing");
     CHECK(!vko_place(1, 0, 0, 0, 0, 0, bw, bh, tw, th, 0, &o), "no display: nothing");
+    CHECK(vko_place_at(1,ew,eh,ew,eh,-5,eh,bw,bh,tw,th,0,&o)
+          && o.x == 0 && o.y == eh-bh, "drag must stop at screen edges");
     printf("t_android_ovl: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

@@ -140,6 +140,8 @@ final class Updater {
 
     /** The sources this app asks, in order: UpdateCheck.SOURCES in the release app, those update.txt names in a test app (none without it) */
     static List<UpdateCheck.Source> sources(Context c) {
+        if (BuildConfig.APPLICATION_ID.equals("dev.eldennative.android.dual"))
+            return java.util.Collections.emptyList();  // Test builds cannot install the Switch-only release.
         if (BuildConfig.NX_LIVE) return UpdateCheck.SOURCES;
         if (BuildConfig.NX_PLAY) return java.util.Collections.singletonList(UpdateCheck.ELDEN);
         java.util.Map<String, String> o = override(c);

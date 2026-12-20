@@ -1,4 +1,6 @@
 """Rebuild the standalone play APK on this Windows development machine."""
+import argparse
+import runpy
 import hashlib
 import io
 import os
@@ -13,6 +15,19 @@ stage = out / "native-stage"
 apk = out / "bn-original.apk"
 app = root / "runtime/android/app"
 os.chdir(root)
+parser = argparse.ArgumentParser()
+parser.add_argument("--dual", action="store_true", help="Build the isolated Switch 2 and PS4 test app")
+parser.add_argument("--dual-tests", action="store_true", help="Also build the emulator-only test runner")
+parser.add_argument("--dual-update", action="store_true", help="Build both editions for the existing Elden Native installation")
+args = parser.parse_args()
+if args.dual_update and (args.dual or args.dual_tests):
+    parser.error("--dual-update requires the main app identity")
+dual = args.dual or args.dual_tests or args.dual_update
+extra = ["-PnxPs4Main=true"] if args.dual_update else []
+if dual:
+    stage_ps4 = runpy.run_path(str(root / "runtime/android/prepare_ps4.py"))["stage"]()
+    extra.append(f"-PnxPs4Stage={stage_ps4}")
+(out / "native-stage/lib").mkdir(parents=True, exist_ok=True)
 # Original v0.3.54 release, downloaded from the checkout's upstream repository.
 if hashlib.sha256(apk.read_bytes()).hexdigest() != "462157f548bbbd12fb632720333985899afcfc89e667e44beace58e508116ebc":
     raise ValueError("Expected the same Banana Native v0.3.54 Android release used for this build")
@@ -97,10 +112,11 @@ subprocess.run([cm / "cmake.exe", "--build", build, "--target", layer, "-j", "4"
 layer_lib = "lib" + layer + ".so"
 shutil.copyfile(build / layer_lib, libs / layer_lib)
 subprocess.run([app / "gradlew.bat", "-PnxGames=0400F5802371E000", "-PnxPlay=true",
-                "-PnxVersion=0.27", "-PnxVersionCode=10",
+                *extra, "-PnxVersion=0.27", "-PnxVersionCode=10",
                 f"-PnxTurnipAssets={assets}",
                 "-PnxPackEngine=native", f"-PnxPackStage={stage}", f"-PnxPython={python}",
-                "--max-workers=3", "assembleDebug"], cwd=app, check=True)
+                "--max-workers=3", "assembleDebug",
+                *(["assembleDebugAndroidTest"] if args.dual_tests else [])], cwd=app, check=True)
 artifact = app / "build/outputs/apk/debug/nxnative-debug.apk"
 with zipfile.ZipFile(artifact) as z:
     for name, digest in drivers.items():
@@ -109,6 +125,10 @@ with zipfile.ZipFile(artifact) as z:
     for name in ("lib/arm64-v8a/" + layer_lib, "assets/MaliBridge-source.zip", "assets/pack/python.zip", "assets/pack/tools.zip", "lib/arm64-v8a/liber_dcx.so",
                  "lib/arm64-v8a/libnxpack.so", "lib/arm64-v8a/libdmsh_xlate.so"):
         z.getinfo(name)
-target = out / "Elden-Native.apk"
+    if dual:
+        for lib in ("ps4platform", "bbprepare", "bbgpu", "main", "SDL3", "orbis_pkg", "ps4_hook_impl", "hook_impl"):
+            z.getinfo("lib/arm64-v8a/lib" + lib + ".so")
+        z.getinfo("assets/ps4/licenses.txt")
+target = out / ("Elden-Native-Update.apk" if args.dual_update else "Elden-Native-Dual.apk" if dual else "Elden-Native.apk")
 shutil.copyfile(artifact, target)
 target.with_suffix(".apk.sha256").write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n", encoding="ascii")
