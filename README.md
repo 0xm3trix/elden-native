@@ -4,51 +4,98 @@
 
 **[Download Elden Native for Android](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk)** · [Release notes and checksum](https://github.com/0xm3trix/elden-native/releases/latest)
 
-Play **Elden Ring Tarnished Edition** on Android using your own Switch 2 game file. Elden Native prepares the game and builds shaders on your phone. You don’t need a PC.
+Play **Elden Ring** on Android using either the **Nintendo Switch 2** or **PlayStation 4** edition, all within a single APK.
 
-**The APK does not include the game.** This experimental build supports version **1.0.1** of Tarnished Edition.
+Elden Native features on-device game preparation, custom mobile touch controls, widescreen support and configurable performance settings.
+
+**The APK does not include any game files. You must provide your own copy of the game.**
+
+## Supported editions
+
+| Edition | Status | Game format |
+|---|---|---|
+| Nintendo Switch 2 | Supported | `.nup` |
+| PlayStation 4 | Experimental | `.pkg` or extracted game folder |
 
 ## Before you download
 
-- **Phone** — Android 13 or newer with a 64-bit ARM processor. We tested on a REDMAGIC 11S Pro with 16 GB of RAM and an Adreno 840 GPU. Other devices may behave differently.
-- **Game** — Your own `.nup` file for version 1.0.1, title ID `0400F5802371E000`.
-- **Storage** — The tested game file is about 44 GB. Leave extra space for the app, prepared game files, and shader cache.
+- **Android** — Android 13 or newer.
+- **Processor** — 64-bit ARM processor.
+- **Storage** — Sufficient space for your game files, preparation and shader cache.
+
+### Nintendo Switch 2
+
+- Elden Ring Tarnished Edition version **1.0.1**.
+- Title ID `0400F5802371E000`.
+- Approximately 44 GB for the original game file, plus additional storage for preparation.
+
+### PlayStation 4
+
+- Compatible ARM64 processor with RCpc support.
+- 4 KB memory pages.
+- Your own PS4 game package or extracted game folder.
+- Supported versions are **1.00** (base game) and **1.17** (update). Install the base game before applying the update.
+- Recognized title IDs are `CUSA18581`, `CUSA18723`, `CUSA28527` and `CUSA28863`.
+
+> **PS4 support is experimental.** Compatibility, performance and stability may vary between devices.
 
 ## Install Elden Native
 
-1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk) and open it from **Downloads**.
-2. If prompted, tap **Settings**, enable **Allow from this source**, then go back.
+1. [Download Elden-Native.apk](https://github.com/0xm3trix/elden-native/releases/latest/download/Elden-Native.apk).
+2. Open the APK and allow installation from this source if prompted.
 3. Tap **Install**, then **Open**.
 
 ## Add your game
 
-1. Put the `.nup` in a permanent folder such as **Internal storage → Games**.
-2. Open **Elden Native**, tap **Add game**, and choose the option to use a `.nup` file where it is.
-3. Select your `.nup` in the Android file picker. **Keep it in that folder.** The app reads the file directly, so moving or deleting it can prevent the game from starting.
-4. Tap **Verify and continue** to check for damaged files, or **Skip** to go straight to setup.
-5. Tap **Prepare** and wait for all 21,258 shaders to finish. You can pause and resume.
-6. When preparation finishes, tap **Launch Game**. The first launch can take longer while the app builds graphics pipelines.
+### Nintendo Switch 2
+
+1. Select **Switch 2** on the home screen.
+2. Tap **Add game** and select your `.nup` file.
+3. Tap **Verify and continue** to check for damaged game files, or **Skip**.
+4. Tap **Prepare** and wait for shader preparation to finish.
+5. Tap **Launch Game**.
+
+Keep your `.nup` file in its original location after importing it.
+
+### PlayStation 4
+
+1. Select **PS4** on the home screen.
+2. Select your extracted game folder containing `eboot.bin`, or choose **Install PKG**.
+3. Follow the on-screen preparation instructions.
+4. Once preparation finishes, tap **Launch Game** on the home screen.
 
 ## Graphics and performance
 
-Graphics and performance are still being tested and optimized. Frame rates, visual quality, and stability may vary depending on your device. Further improvements are planned for future releases.
+Graphics and performance are still being tested and optimized across both editions. Frame rates, visual quality and stability may vary depending on your device.
 
 ## Protect your saves
 
 **Back up before uninstalling, clearing app storage, or switching phones.** Those actions can leave you without access to your local save.
 
+### Nintendo Switch 2
+
 1. In the game, choose **System → Quit Game** and wait for the title screen.
 2. On the Elden Native home screen, choose **Saves → Back up saves**. Keep the backup ZIP outside the app’s folder.
 3. On a new phone, install Elden Native and add the same game. Open **Saves → Import save** and select the ZIP. Back up any existing progress on that phone first.
 
-## Quick fixes
+### PlayStation 4
+
+Versions **1.00** and **1.17** use separate saves. A PS4 save backup ZIP includes both versions.
+
+## Quick fixes for Switch 2
 
 - **Black screen or stuck loading?** Open **Performance → Storage → Verify game files**. Keep Elden Native open while it checks the contents of your `.nup`. If it reports damage, copy the original file again and repeat the check. Verification leaves your saves untouched.
 - **The game file disappeared from the list.** Tap **Add game** and select the original `.nup` again. Check that the filename ends in lowercase `.nup`.
 - **Launch Game is unavailable after an update.** Finish shader preparation. Elden Native reuses a complete, compatible shader library.
 - **Prepare fails.** Check free storage and confirm that the game version and title ID match the ones above.
 
-Elden Native is an unofficial project based on [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative). This repository includes the [full runtime source](runtime/). See the [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).
+## Credits
+
+- [Banana Native v0.3.54](https://git.eden-emu.dev/Wick3dPhant0m/BananaNative) — Nintendo Switch 2 runtime.
+- [Daedalus](https://github.com/erickmendes22/Elden-Ring-Daedalus-Android) — PlayStation 4 runtime.
+- [MaliBridge](https://github.com/ASEbrahim/MaliBridge) — Experimental Mali GPU compatibility.
+
+Elden Native is an unofficial project. See the [runtime source](runtime/), [build guide](BUILDING.md), [testing notes](TESTING.md), and [license](LICENSE).
 
 ### Experimental Mali support
 
