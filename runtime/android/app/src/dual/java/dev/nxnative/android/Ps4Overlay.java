@@ -204,6 +204,8 @@ public final class Ps4Overlay implements SidePanel.Alternate, Runnable {
     @Override public void display(LinearLayout box) {
         sample(state);
         toggle(box,"Fullscreen",state[3] != 0, on -> change(FULL,on ? 1 : 0));
+        toggle(box,"Widescreen (experimental, next launch)",prefs.getBoolean("elden_widescreen",false),
+                on -> prefs.edit().putBoolean("elden_widescreen",on).apply());
         hud.rows(box,panel,"show_fps","hud_tag",state[4],
                 index -> change(DETAIL,index),this::hudOpacity,this::run);
     }

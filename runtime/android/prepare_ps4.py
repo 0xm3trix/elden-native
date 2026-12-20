@@ -69,6 +69,56 @@ def change(text, old, new):
     return text.replace(old, new)
 
 
+def adapt_preparation(java):
+    # Launch Game is owned by Elden Native. An import or a first-time build
+    # completes on Home. Only a subsequent explicit launch starts gameplay.
+    java = change(java, 'new PkgInstaller(this,(active,message)->{busy=active;status(message);refresh();});',
+                  'new PkgInstaller(this,(active,message)->{busy=active;status(message);refresh();},this::completeImport);')
+    java = change(java, '            if (!p.isEmpty()) setFolder(p);\n            refresh();',
+                  """            if (p.isEmpty() || busy) return;
+            setFolder(p);
+            refresh();
+            if (new File(p).equals(new File(folder()))) completeImport();""")
+    java = change(java, '    private void prepare(boolean thenPlay) {', '''    private void completeImport() {
+        if (isFinishing() || isDestroyed() || busy) return;
+        String issue = problems(folder());
+        if (issue != null) { status(issue); return; }
+        if (prepared()) returnHome();
+        else prepare();
+    }
+
+    private void returnHome() {
+        dev.nxnative.android.HomeEdition.publishReady(this, true);
+        setResult(RESULT_OK);
+        finish();
+    }
+
+    private void prepare() {
+        if (busy) return;''')
+    java = change(java, 'prepare(intent.getBooleanExtra("play", false));', 'prepare();')
+    java = change(java, '            prepare(true);', '            prepare();')
+    java = change(java, '                if (failure == null && thenPlay) play();',
+                  """                if (failure == null) {
+                    if (dir.equals(folder()) && prepared()) returnHome();
+                    else status("The selected game changed or preparation was incomplete. Please try again.");
+                }""")
+    return java
+
+
+def adapt_installer(java):
+    # Use a separate success signal. Cancellation, progress and errors also
+    # reach the status callback, and the text varies with the language.
+    java = change(java, 'PkgInstaller(Activity a,State s){activity=a;state=s;}',
+                  '''private final Runnable installed;
+ PkgInstaller(Activity a,State s,Runnable installed){activity=a;state=s;this.installed=installed;}''')
+    java = change(java, 'new Thread(()->{String message;', 'new Thread(()->{String message; boolean success=false;')
+    java = change(java, 'message=installRing(pkg,dest);','message=installRing(pkg,dest); success=true;')
+    java = change(java, '   running=false;stateOnUi(false,message);',
+                  '''   running=false;stateOnUi(false,message);
+   if(success)activity.runOnUiThread(installed);''')
+    return java
+
+
 def adapt_launcher(java):
     # Keep the runtime, import, driver and save handling from the pinned version.
     # Only change how the dual app presents the PS4 setup and validates a folder.
@@ -87,9 +137,9 @@ def adapt_launcher(java):
                   '''            if (problem != null && problem.equals(Ps4Platform.ISSUE))
                 homeFolderInfo.setText("PS4 folder recognized. Title ID " + sfoValue(dir, "TITLE_ID"));
             else homeFolderInfo.setText(problem == null ? details : AppLanguage.text(problem));''')
-    java = change(java, '        playButton.setEnabled(problem == null && !busy);', '''        playButton.setVisibility(problem == null ? View.VISIBLE : View.GONE);
-        playButton.setEnabled(problem == null && !busy);
-        playButton.setAlpha(busy ? .5f : 1f);
+    java = change(java, 'private Button accessButton, playButton;', 'private Button accessButton;')
+    java = change(java, '        playButton = primaryButton(games, standalone ? "Play" : "CONTINUE ADVENTURE", v -> play());', '')
+    java = change(java, '        playButton.setEnabled(problem == null && !busy);', '''        dev.nxnative.android.HomeEdition.publishReady(this, problem == null);
         homeChoose.setVisibility(access ? View.VISIBLE : View.GONE);
         homeChoose.setEnabled(!busy);
         homePackage.setVisibility(access ? View.VISIBLE : View.GONE);
@@ -138,15 +188,23 @@ def adapt_launcher(java):
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> panel.back());''')
     java = change(java, '        if(Environment.isExternalStorageManager())handle(getIntent());else refresh();',
                   '''        if(Environment.isExternalStorageManager())handle(getIntent());else refresh();
-        if (savedInstanceState == null && "play".equals(Ps4Panel.route(this))
-                && playButton.isEnabled()) play();
+        if (savedInstanceState == null && "play".equals(Ps4Panel.route(this)) && !busy
+                && !getIntent().getBooleanExtra("play",false)) play();
         if (savedInstanceState == null && Environment.isExternalStorageManager()) {
             if ("folder".equals(Ps4Panel.route(this))) homeChoose.performClick();
             if ("package".equals(Ps4Panel.route(this)) && homePackage.isEnabled()) homePackage.performClick();
         }''')
-    java = change(java, '        playButton.setVisibility(problem == null ? View.VISIBLE : View.GONE);',
-                  '''        dev.nxnative.android.HomeEdition.publishReady(this, problem == null);
-        playButton.setVisibility(problem == null ? View.VISIBLE : View.GONE);''')
+    java = adapt_preparation(java)
+    java = change(java, '            check(options,"60 FPS","elden_patch_60fps",true);',
+                  """            check(options,"Widescreen (experimental)","elden_widescreen",false);
+            note(options,"Match the render height to the screen on next launch. Keep Fullscreen off to preserve proportions.");
+            check(options,"60 FPS","elden_patch_60fps",true);""")
+    java = change(java, '        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());',
+                  """        if (elden && prefs.getBoolean("elden_widescreen",false)) {
+            android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+            resolution = Ps4Screen.renderSize(resolution,bounds.width(),bounds.height());
+        }
+        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());""")
     java = adapt_panels(adapt_controls(java))
     java = change(java, 'Documents/elden-ring-daedalus', 'Documents/Elden Native/PS4')
     java = change(java, '"Elden-Ring-"+System.currentTimeMillis()', '"Elden-Native-PS4-"+System.currentTimeMillis()')
@@ -307,8 +365,7 @@ def adapt_panels(java):
     java = change(java, '        else setFolder(path);\n        refresh();',
                   """        else setFolder(path);
         refresh();
-        if (path != null && path.equals(folder()) && playButton.isEnabled()
-                && "folder".equals(Ps4Panel.route(this))) finish();""")
+        if (path != null && path.equals(folder())) completeImport();""")
     return java
 
 
@@ -370,6 +427,13 @@ def populate(staged, apk):
         java = java.replace('"com.daedalus.eldenring".equals(getPackageName())', 'true')
         java = java.replace('case "com.daedalus.eldenring":', 'case "dev.eldennative.android": case "dev.eldennative.android.dual":')
         java = java.replace('getSharedPreferences("launcher"', 'getSharedPreferences("ps4_launcher"')
+        if name.endswith("/PatchRecipe.java"):
+            java = change(java, 'if (!ELDEN_RESOLUTIONS.contains(width + "x" + height)) {',
+                          'if (!Ps4Screen.supported(ELDEN_RESOLUTIONS,width,height)) {')
+            java = change(java, 'width == 1280 ? "720p (Bachata Plus)"',
+                          'width == 1280 && height == 720 ? "720p (Bachata Plus)"')
+        if name.endswith("/PkgInstaller.java"):
+            java = adapt_installer(java)
         if name.endswith("/Launcher.java"):
             java = adapt_launcher(java)
         if name.endswith("/GameActivity.java"):

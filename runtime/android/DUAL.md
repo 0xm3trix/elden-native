@@ -30,7 +30,8 @@ The build stages pinned Java sources under `draft/dual-stage`. It uses the [Daed
 
 1. Open Elden Native Dual. The existing Elden Native home screen includes a Switch 2 / PS4 selector beside the GitHub icon. Switch 2 is the default. The last selection is remembered.
 2. Choose PS4 and tap Add game. Choose a folder or a .pkg from the Add game dialog. For an existing installation, use Settings → Game files. Use only a compatible PS4 game folder or package. A Switch .nup cannot supply the PS4 executable. In PS4 Settings, L1 and R1 cycle between the categories. The About section lists PS4 hardware requirements.
-3. With PS4 data available, test a cold launch and a second launch, controller input, save/reload and driver selection. Return to Switch 2 and confirm its settings are unchanged.
+3. After a valid folder selection or successful package installation, preparation should finish on the Elden Native PS4 home screen. Check that no extra Play menu appears, that errors remain visible, and that Launch Game starts the prepared game directly. If a previously selected game needs preparation, the first launch completes preparation and returns home.
+4. With PS4 data available, test a cold launch and a second launch, controller input, save/reload and driver selection. Return to Switch 2 and confirm its settings are unchanged.
 
 The PS4 launcher and game use the private :ps4 process and a separate :ps4restart helper. Their external app files live in files/ps4 and their preferences use ps4_launcher. The two Adreno hook sets ship with distinct filenames. The PS4 renderer receives a private directory of links to its libraries. Switch-specific shader translation, cheats, performance controls and save formats do not carry over to PS4.
 
@@ -66,7 +67,9 @@ Mobile shares the Elden Native artwork and gesture handling. Cross jumps, Circle
 
 Open the shared Elden Native drawer with Back, an edge swipe, Insert or L3 + R3. Opening the drawer releases mobile inputs. The game keeps running. Resume closes the drawer.
 
-Display controls the bottom-left HUD and top-centre version label. The FPS reading comes from the PS4 presenter's original and total frame counters. Frame time is an estimate from the original FPS. GPU frame time is unavailable. The PS4 bridge reads the pinned renderer's settings header and resolves its API after SDL loads the game. Keep the headers and library revision paired when updating Daedalus.
+Enable **Widescreen (experimental)** under PS4 **Performance → Resolution & FPS** or the in-game Display panel. Relaunch the game to apply it. Leave Fullscreen off for aspect-preserving output. Widescreen defaults to off and keeps the selected width while adjusting height in four-row steps, up to 3:1. For example, the 720p preset renders at 1280 × 580 on a 2688 × 1216 display. Disable Widescreen and relaunch to restore the original resolution. No new game preparation is required.
+
+Display controls the movable HUD and version label. The FPS reading comes from the PS4 presenter's original and total frame counters. Frame time is an estimate from the original FPS. GPU frame time is unavailable. The PS4 bridge reads the pinned renderer's settings header and resolves its API after SDL loads the game. Keep the headers and library revision paired when updating Daedalus.
 
 The NDK test at `app/src/dual/test/ps4_touch_test.c` uses a recording callback in place of the game. Compile it for Android with `runtime/dm/host/android/input_map.c`, the same directory on the include path and `-ldl -lm`. Run it separately from the game.
 

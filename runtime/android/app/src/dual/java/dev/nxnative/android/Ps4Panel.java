@@ -70,7 +70,6 @@ public final class Ps4Panel {
             add(HomeEdition.Category.LANGUAGE, language);
             add(HomeEdition.Category.DISPLAY, display);
             add(HomeEdition.Category.DRIVER, driver);
-            add(HomeEdition.Category.PATCHES, patches);
             add(HomeEdition.Category.CONTROLS, controls);
             add(HomeEdition.Category.SAVES, saves);
             add(HomeEdition.Category.DIAGNOSTICS, diagnostics);
@@ -78,9 +77,9 @@ public final class Ps4Panel {
         } else {
             this.selected = 0;
             switch (route) {
-                case "performance" -> add("Performance", R.drawable.ic_speed, display);
+                case "performance" -> add("Performance", R.drawable.ic_speed, patches, display);
                 case "saves" -> add("Saves", R.drawable.er_save, saves);
-                case "play" -> add("Launch Game", R.drawable.ic_play, games);
+                case "play" -> add("Elden Native · PS4", R.drawable.ic_play);
                 default -> add("Add game", R.drawable.ic_add, games);
             }
         }
@@ -98,10 +97,12 @@ public final class Ps4Panel {
         add(category.label, category.icon, card);
     }
 
-    private void add(String label, int icon, LinearLayout card) {
+    private void add(String label, int icon, LinearLayout... cards) {
         ArrayList<View> items = new ArrayList<>();
-        if (card.getTag() != null) items.add(card);
-        else for (int i=0; i<card.getChildCount(); i++) items.add(card.getChildAt(i));
+        for (LinearLayout card : cards) {
+            if (card.getTag() != null) items.add(card);
+            else for (int i=0; i<card.getChildCount(); i++) items.add(card.getChildAt(i));
+        }
         for (View v : items) detach(v);
         sections.add(new Section(label, icon, items));
     }

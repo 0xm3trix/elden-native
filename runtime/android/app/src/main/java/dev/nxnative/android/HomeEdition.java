@@ -43,6 +43,7 @@ public final class HomeEdition {
         return Environment.isExternalStorageManager() && marker(context).isFile();
     }
 
+    static final int SETTINGS_RESULT = 301;
     static final String SECTION = "elden_section";
 
     enum Category {
@@ -50,7 +51,6 @@ public final class HomeEdition {
         LANGUAGE("Language", R.drawable.er_language),
         DISPLAY("Display", R.drawable.ic_display),
         DRIVER("Graphics driver", R.drawable.er_chip),
-        PATCHES("Patches", R.drawable.er_frames),
         CONTROLS("Controls", R.drawable.ic_gamepad),
         SAVES("Saves", R.drawable.er_save),
         DIAGNOSTICS("Diagnostics", R.drawable.er_pulse),
@@ -74,8 +74,8 @@ public final class HomeEdition {
     }
 
     static void openSection(MainActivity a, Category category) {
-        a.startActivity(launcher(a, "settings").putExtra(SECTION, category.ordinal())
-                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        a.startActivityForResult(launcher(a, "settings").putExtra(SECTION, category.ordinal())
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION), SETTINGS_RESULT);
     }
 
     private static Intent launcher(MainActivity a, String panel) {

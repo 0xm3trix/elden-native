@@ -115,6 +115,26 @@ class DualBuild(unittest.TestCase):
             self.assertEqual(a.get(ns+"exported"), "false")
             self.assertTrue(a.get(ns+"process").startswith(":ps4"))
 
+    def test_ps4_preparation_routes(self):
+        package = ps4.STAGE / "java/dev/unchartedg2/game"
+        launcher = (package / "Launcher.java").read_text(encoding="utf8")
+        installer = (package / "PkgInstaller.java").read_text(encoding="utf8")
+        self.assertNotIn("playButton",launcher)
+        self.assertNotIn("thenPlay",launcher)
+        self.assertIn("if(success)activity.runOnUiThread(installed);",installer)
+        self.assertIn("this::completeImport",launcher)
+        self.assertIn("if (dir.equals(folder()) && prepared()) returnHome();",launcher)
+        self.assertIn("setResult(RESULT_OK);",launcher)
+
+    def test_widescreen(self):
+        package = Path("dev/unchartedg2/game")
+        dual = ps4.APP / "src/dual"
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", folder,
+                            dual / "java" / package / "Ps4Screen.java",
+                            dual / "test" / package / "Ps4ScreenTest.java"], check=True)
+            subprocess.run(["java", "-cp", folder, "dev.unchartedg2.game.Ps4ScreenTest"], check=True)
+
     def test_setup(self):
         package = Path("dev/unchartedg2/game")
         dual = ps4.APP / "src/dual"
