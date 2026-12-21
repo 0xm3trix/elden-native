@@ -628,3 +628,17 @@ For manual checks start in Original. Select each preset, open Custom and inspect
 Choose Graphics Settings under Performance before launching or change them through the running game panel. Both screens share er_graphics for the title. Original removes the override. A custom selection has a C prefix in preferences and sends only its 13 digits as DM_ER_GRAPHICS. The request remains pending through the title screen until the engine processes it.
 
 On REDMAGIC, select Balanced before launch and read the active records before opening the in-game panel. All 13 should match row 2. In Custom change texture filtering to 4 and motion blur to 0, quit through System and check both persisted in the launcher. Set ambient occlusion to 1 there, confirm, relaunch and check for 4212022222222 in the active selectors. Finish by choosing Original and confirming the preference is removed.
+
+### Switch 2 ocean rendering
+
+Look down at the sea from a Limgrave cliff and pan across the coast in both directions. Check that waves continue across the screen center and that the water stays behind foreground cliffs. Check the log for "ER ocean: neutralized forward surface clip plane". For comparison, launch with DM_ER_OCEAN=0 and look for a straight vertical cut at the center of the sea. Remove the override and relaunch. The shader library on disk should stay unchanged.
+
+### Performance and Continue
+
+On Switch 2 game version 1.0.1, launch with Performance and confirm the log contains "ER shadows: missing resource guard active". Choose Continue and check all 13 selectors and applied records are at index 0. Switch Shadows to 3 and back to 0, compare the same view, then quit through System and choose Continue again. The old build crashed at main+0x2c5e85c when neither shadow object existed. Check that a saved 0000010000000 maps to Performance while C0000010000000 retains Custom with Shadows at 1.
+
+### Switch 2 graphics worker resource check
+
+For game 1.0.1 on Android, check the log for "ER bindings: resource address range guard active". On the POCO, launch Performance, use Continue, rotate the camera past frame 1400 and repeat after returning to the title screen through System. Verify all 13 indices remain zero and inspect the terrain, character and effects for missing textures. Repeat from a fresh launch on Custom with AA at 4 and all other selectors at 0.
+
+For an ARM64 replay, start at main+0x2ee7724 with the resource slot at [x8+0x620] containing 0xbe974f0000000000 or 1 and x9=32. The original faults at main+0x2ee7734. The previous high-address check still faulted at main+0x2ee773c for 1. Check that 0xffff is rejected and 0x10000 passes the range check before the load. The guard should take the same exit at main+0x2ee76fc as a null slot. Compare valid types 2, 3 and 6 for resource kinds 0, 1 and 2 against the original. Check both type 6 loads (+0x20 and +0x28). Addresses with only an Android top-byte tag should pass the check. This is a mitigation for malformed addresses and does not identify the writer.

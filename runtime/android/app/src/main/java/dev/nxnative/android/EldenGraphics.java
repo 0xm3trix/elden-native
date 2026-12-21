@@ -25,6 +25,7 @@ final class EldenGraphics {
         String value = Prefs.of(c).getString(Prefs.gameKey(KEY, id), "");
         if (value != null && value.matches("C?[0-4]{13}")) {
             if (value.startsWith("C")) return value;
+            if (value.equals("0000010000000")) return ROWS[3]; // Former Performance workaround
             for (String row : ROWS) if (row.equals(value)) return value;
         }
         return "";

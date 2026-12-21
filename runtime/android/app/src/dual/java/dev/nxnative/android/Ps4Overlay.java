@@ -80,8 +80,10 @@ public final class Ps4Overlay implements SidePanel.Alternate, Runnable {
         if (!running) return;
         boolean textEntry = busy();
         boolean show = !textEntry && prefs.getBoolean("show_fps", true);
-        tag.setVisibility(show && prefs.getBoolean("hud_tag", true) ? View.VISIBLE : View.GONE);
+        boolean showTag = !textEntry && prefs.getBoolean("hud_tag", true);
+        tag.setVisibility(showTag ? View.VISIBLE : View.GONE);
         fps.setVisibility(show ? View.VISIBLE : View.GONE);
+        Sundial.Reading reading = null;
         if (show) {
             sample(state);
             int real = state[0] >>> 16, total = state[0] & 65535;
@@ -90,8 +92,9 @@ public final class Ps4Overlay implements SidePanel.Alternate, Runnable {
             rate[2] = real == 0 ? 0 : 1000f / real;
             rate[3] = state[1] <= 1 ? 0 : state[2] != 0 ? -1 : total > real ? 1 : 2;
             rate[5] = -1;
-            hud.update(stats.tick(gpu,driver,rate,state[4]),tag.getVisibility() == View.VISIBLE);
-        } else hud.update(null,false);
+            reading = stats.tick(gpu,driver,rate,state[4]);
+        }
+        hud.update(reading,showTag);
         panel.postDelayed(this, 500);
     }
 

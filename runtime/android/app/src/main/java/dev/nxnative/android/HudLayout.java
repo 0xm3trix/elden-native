@@ -69,9 +69,10 @@ final class HudLayout {
     }
 
     void update(Sundial.Reading sample, boolean showTag) {
+        boolean tagChanged = version.visible != showTag;
         version.visible = showTag;
         stats.visible = sample != null;
-        if (!java.util.Objects.equals(reading, sample)) {
+        if (tagChanged || !java.util.Objects.equals(reading, sample)) {
             reading = sample;
             layout();
         }

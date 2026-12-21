@@ -475,6 +475,17 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
         if (o) { free(w); w = o; *nb = on * 4; }
         else if (e2[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("pixel shader %016llx: per-primitive inputs not made flat (%s): its pipelines are refused", (unsigned long long)e->key, e2); }
     }
+    // The forward ocean domain shader writes a user clip plane even when
+    // drawing the regular sea surface. In this module %2631 is ClipDistance[0]
+    // and %1072 is float 1. Keep position, depth and wave displacement intact.
+    if (w && e && e->stage == DMSH_VK_STAGE_TES && e->key == UINT64_C(0xc6c41a9524e01df2) &&
+        !strcmp(DM_GAME_ID, "0400F5802371E000") && VKA_ENV("DM_ER_OCEAN", 1)) {
+        if (*nb == 6368 * sizeof *w && er840_tag(w, 6368) == UINT64_C(0x5afea07756f238eb) &&
+            w[6316] == 0x0003003e && w[6317] == 2631 && w[6318] == 2618) {
+            w[6318] = 1072;
+            VLOG("ER ocean: neutralized forward surface clip plane");
+        } else VLOG("ER ocean: unfamiliar domain module, left intact");
+    }
     if (w && e && e->stage == DMSH_VK_STAGE_VS && (er840_shaders() & 1)) {
         size_t out = 0;
         unsigned rows = 0;

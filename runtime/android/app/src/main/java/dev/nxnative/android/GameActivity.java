@@ -133,7 +133,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, centred at the top
         tag = Sundial.tag(this,"SWITCH 2");
-        tag.setVisibility(overlayOn() && Prefs.showBuildVersion(this) ? View.VISIBLE : View.GONE);
+        tag.setVisibility(buildVersionOn() ? View.VISIBLE : View.GONE);
         root.addView(tag, new FrameLayout.LayoutParams(-2,-2,Gravity.TOP | Gravity.LEFT));
         // The log block may grow at most up to the tag's bottom edge (its top margin), so a long log never runs under the tag
         tag.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -268,6 +268,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         v.requestLayout();
     }
 
+    private boolean buildVersionOn() { return !clean && !Boolean.FALSE.equals(overlayEnv) && Prefs.showBuildVersion(this); }
     private boolean overlayOn() { return !clean && (overlayEnv != null ? overlayEnv : Prefs.overlay(this)); }
 
     private boolean logOverlayVisible() {
@@ -285,7 +286,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         clean = hidden;
         Prefs.clean(this, hidden);
         if (fps != null) fps.setVisibility(hidden || !overlayOn() ? View.GONE : View.VISIBLE);
-        if (tag != null) tag.setVisibility(hidden || !overlayOn() || !Prefs.showBuildVersion(this) ? View.GONE : View.VISIBLE);
+        if (tag != null) tag.setVisibility(buildVersionOn() ? View.VISIBLE : View.GONE);
         if (overlay != null) overlay.setVisibility(logOverlayVisible() ? View.VISIBLE : View.GONE);
         if (controls != null) controls.setClean(hidden);
         updateHandle(controls == null || controls.normalVisible());
@@ -414,7 +415,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void refreshHud() {
         boolean on = overlayOn();
         Sundial.Reading reading = on ? stats.tick(gpuLabel,driverLabel) : null;
-        boolean showTag = on && Prefs.showBuildVersion(this);
+        boolean showTag = buildVersionOn();
         hud.update(reading,showTag);
         boolean host = tagBlock.host(showTag ? tag.getText() : null) & fpsBlock.host(reading);
         fps.setVisibility(!host && reading != null ? View.VISIBLE : View.GONE);

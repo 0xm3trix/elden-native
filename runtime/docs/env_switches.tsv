@@ -64,6 +64,7 @@ DM_DYNAMIC_RESOLUTION	player	`1` lets NieR:Automata 1.0.3's own dynamic resoluti
 DM_ENTITLEMENTS	path	`=<plist>` gives a prepared Xcode project another entitlements file instead of the Increased Memory Limit one, and the ad-hoc signature of the unsigned IPA's executable carries them; empty means no entitlements
 DM_ENV_FILE	path	`=<file>` makes `build_ipa.sh` bake its `KEY=VALUE` lines into the app as `dm/env.txt`, applied at boot; `Documents/env.txt` overrides them
 DM_ENV_FILE_KEYS	switch	Set by the iOS app and the Mac launcher at launch to the space-separated names an env file set; the settings screen keeps those values and shows them greyed out
+DM_ER_GRAPHICS	player	Switch 2 graphics indices from Graphics Settings. All fields use 0 to 4. Unset for Original.
 DM_ER_OUTPUT	player	Elden Ring output height (720 or 900) or widescreen dimensions (width x height without spaces). Set in Picture before launching.
 DM_ER_SCENE	player	Elden Ring fixed 3D resolution percentage (50, 62.5, 75, 87.5 or 100). Unset for dynamic resolution.
 DM_ER_PACING	switch	`0` disables the Turnip presentation adjustment for Elden Ring at 60 Hz (live, default 1). Requires 60 FPS timing, an active limit of 60 or uncapped, and native frames. Changes in the in-game panel apply immediately. After repeated blocking at 30 FPS, briefly release the queue between the copy and presentation.
@@ -71,6 +72,7 @@ DM_ER_RT_SERIAL	switch	`0` disables matching texture snapshots by image serial f
 DM_ER_FOLIAGE	switch	`0` disables the foliage mask remap. `1` enables it on other GPUs for testing. Defaults to on for Turnip on Adreno 740 in Tarnished Edition. Restart the game after changing it.
 DM_ER_GRACE_QUADS	switch	`0` restores the cached triangle domain for the two-point Guidance of Grace ribbon in Tarnished Edition (Android, live, default 1). Explicit game tessellation modes take precedence.
 DM_ER_HAZE	switch	`0` restores the original volumetric fog. `1` reduces excessive fog density and saturation for the two recognized fog shader variants. Defaults to on for Turnip on Adreno 740 in Tarnished Edition. Restart the game after changing it.
+DM_ER_OCEAN	switch	Enabled by default. Disables the clipping plane in the recognized Tarnished Edition forward ocean shader. Set to 0 to compare the original surface. Restart the game after changing it.
 DM_ER_QUALITY_TRIAL	switch	Elden Ring Switch 2 1.0.1 only. Select preset row 2 at startup and refresh for one of shadow, ssao, volume or reflection. Unset by default. Restart to change or clear.
 DM_ER_840_SHADERS	switch	Experimental Elden Ring shader changes for Turnip Adreno 840 (before startup, default 0). 1 groups vertex uniform loads, 2 enables early depth for reviewed direct-binding fragment shaders through the pool feedback hook, 3 tests both. Alpha tests and alpha-to-coverage retain the original fragment module.
 DM_ER_840_PASSES	switch	Experimental Elden Ring paths on Turnip Adreno 840 (default 0, live per submission). Add 1 for geometry, 2 for 4096-square D16 shadows, 4 to trim unbound trailing color slots in the selected passes. Use 3 for both paths without slot trimming.

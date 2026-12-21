@@ -971,9 +971,9 @@ final class SidePanel extends FrameLayout {
         int selected = 4;
         if (!editingCustom && readyState) {
             if (state.charAt(13) == 'O') selected = 1;
-            else if (state.startsWith("4444444444444")) selected = 0;
-            else if (state.startsWith("2222222222222")) selected = 2;
-            else if (state.startsWith("0000000000000")) selected = 3;
+            else if (state.startsWith(EldenGraphics.ROWS[0])) selected = 0;
+            else if (state.startsWith(EldenGraphics.ROWS[2])) selected = 2;
+            else if (state.startsWith(EldenGraphics.ROWS[3])) selected = 3;
         }
         for (int i = 0; i < presets.length; ++i) {
             presets[i].setEnabled(readyState);

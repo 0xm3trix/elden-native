@@ -882,6 +882,76 @@ static void elden_quality_trial(module_t *m) {
     }
 }
 
+// Tarnished Edition 1.0.1. With shadows disabled both candidate objects
+// can be absent on Continue. Use the existing empty-resource path in that
+// case, preserving the primary/fallback order and all non-null checks.
+static void elden_shadow_guard(module_t *m) {
+    const size_t start = 0x2c5e84c, empty = 0x2c5e8b0;
+    static const uint32_t original[] = {
+        0xf94c32e8, 0xf94c2ae9, 0xf100011f, 0x9a880139, 0xf9403728, 0xb40002a8
+    };
+    if (strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908") ||
+        m->text_end < empty + 8 || m->file_image_len < empty + 8) return;
+    uint32_t *p = (uint32_t *)(m->base + start);
+    if (memcmp(p, original, sizeof original) ||
+        *(uint32_t *)(m->base + empty) != 0xaa1f03e8 ||
+        *(uint32_t *)(m->base + empty + 4) != 0x5282fc09) {
+        LOG("ER shadows: unexpected instructions, skipping guard");
+        return;
+    }
+    p[0] = 0xf94c32f9; // ldr x25, [x23, #0x1860]
+    p[1] = 0xb5000059; // cbnz x25, skip fallback load and check x25 at start + 12
+    p[2] = 0xf94c2af9; // ldr x25, [x23, #0x1850]
+    p[3] = 0xb4000019u | (uint32_t)((empty - (start + 12)) / 4 << 5); // cbz x25, empty
+    LOG("ER shadows: missing resource guard active");
+}
+
+// GXWorker 1.0.1. POCO binding 32 contained 0xbe974f0000000000 and,
+// on a later run, 1. Subtract 64 KiB so null and small integers underflow
+// into the rejected high bits. Ignore Android top-byte tags. This screens
+// malformed values, not stale pointers inside the accepted address window.
+#if defined(__ANDROID__)
+static void elden_binding_guard(module_t *m) {
+    const size_t start = 0x2ee7724, tail = 0x2ee7798;
+    static const uint32_t original[] = {
+        0xf9431108, 0xb4fffea8, 0xf940174a, 0x8b09054c, 0xb940450b,
+        0x3940818c, 0x71000d9f, 0x54000140, 0x7100199f, 0x540002c1,
+        0x8b090549, 0x39408522, 0xf9400309, 0x7100057f, 0x54fffc60,
+        0xf9401103, 0x17ffffe2
+    };
+    if (strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908") ||
+        m->text_end < tail + 8 || m->file_image_len < tail + 8) return;
+    uint32_t *p = (uint32_t *)(m->base + start);
+    uint32_t *pad = (uint32_t *)(m->base + tail);
+    if (memcmp(p, original, sizeof original) || pad[-1] != 0x17ffffd9 ||
+        pad[0] != 0xd503201f || pad[1] != 0xd503201f) {
+        LOG("ER bindings: unexpected instructions, skipping guard");
+        return;
+    }
+    // Fold the null check into the range check. Reuse the descriptor address in
+    // x2 for type 6 and move its alternate load into two alignment NOPs.
+    p[1] = 0xd140410b; // sub x11, x8, #0x10, lsl #12
+    p[2] = 0xf2501d7f; // tst x11, #0x00ff000000000000
+    p[3] = 0x54fffe61; // b.ne next slot
+    p[4] = original[2];
+    p[5] = 0x8b090542; // add x2, x10, x9, lsl #1
+    p[6] = original[4];
+    p[7] = 0x3940804c; // ldrb w12, [x2, #0x20]
+    p[8] = original[6];
+    p[9] = 0x54000100; // b.eq type 3
+    p[10] = original[8];
+    p[11] = 0x54000281; // b.ne other types
+    p[12] = 0x39408442; // ldrb w2, [x2, #0x21]
+    p[13] = original[12];
+    p[14] = original[13];
+    p[15] = 0x54fffc40; // b.eq load +0x28
+    p[16] = 0x1400000d; // b alternate load
+    pad[0] = original[15];
+    pad[1] = 0x17ffffd4; // b common bind
+    LOG("ER bindings: resource address range guard active");
+}
+#endif
+
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     elden_resolution(m);
@@ -889,6 +959,10 @@ static void window_apply(module_t *m) {
     elden_quality_trial(m);
     elden_pool_trial(m);
     elden_cutscene_guard(m);
+    elden_shadow_guard(m);
+#if defined(__ANDROID__)
+    elden_binding_guard(m);
+#endif
     const char *e = getenv("DM_WINDOW_SIZE");
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
     int r = -1, own = !e || !*e || !strcmp(e, "original");
