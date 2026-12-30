@@ -551,6 +551,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String graphics = EldenGraphics.read(this, id);
             if (!graphics.isEmpty()) env.add("DM_ER_GRAPHICS=" + EldenGraphics.indices(graphics));
             if (Prefs.elden60(this, id)) env.add("DM_ER_TIMING=60");
+            if (BuildConfig.NX_PS4 && Prefs.skipLogos(this, id)) env.add("DM_ER_SKIP_LOGOS=1");
             for (EldenResolution r : EldenResolution.values()) {
                 int selected = Prefs.resChoice(this, id, r);
                 if (r == EldenResolution.OUTPUT && ScreenShape.CHOICE.equals(Prefs.aspect(this, id))) {

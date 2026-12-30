@@ -196,9 +196,11 @@ def adapt_launcher(java):
         }''')
     java = adapt_preparation(java)
     java = change(java, '            check(options,"60 FPS","elden_patch_60fps",true);',
-                  """            check(options,"Widescreen (experimental)","elden_widescreen",false);
+                  """            erPatch(options,PatchRecipe.EldenEffect.SKIP_LOGOS,"Pular logotipos de abertura");
+            check(options,"Widescreen (experimental)","elden_widescreen",false);
             note(options,"Match the render height to the screen on next launch. Keep Fullscreen off to preserve proportions.");
             check(options,"60 FPS","elden_patch_60fps",true);""")
+    java = change(java, 'case DYNAMIC_SHADOWS:', 'case DYNAMIC_SHADOWS: case SKIP_LOGOS:')
     java = change(java, '        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());',
                   """        if (elden && prefs.getBoolean("elden_widescreen",false)) {
             android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
@@ -428,6 +430,18 @@ def populate(staged, apk):
         java = java.replace('case "com.daedalus.eldenring":', 'case "dev.eldennative.android": case "dev.eldennative.android.dual":')
         java = java.replace('getSharedPreferences("launcher"', 'getSharedPreferences("ps4_launcher"')
         if name.endswith("/PatchRecipe.java"):
+            java = change(java, '    enum EldenEffect {', '''    enum EldenEffect {
+        SKIP_LOGOS("elden_skip_logos", "Skip intro logos"),''')
+            java = change(java, '                for (EldenWrite write : writes) {', '''                if (effects.contains(EldenEffect.SKIP_LOGOS)) {
+                    long flag = IntroLogos.flag(f, imageAt, imageSize, base, update);
+                    if (flag >= 0) writes.add(new EldenWrite(flag, "00", "01"));
+                    else {
+                        effects = new java.util.HashSet<>(effects);
+                        effects.remove(EldenEffect.SKIP_LOGOS);
+                        included.add("Intro logos unchanged (unrecognized startup code)");
+                    }
+                }
+                for (EldenWrite write : writes) {''')
             java = change(java, 'if (!ELDEN_RESOLUTIONS.contains(width + "x" + height)) {',
                           'if (!Ps4Screen.supported(ELDEN_RESOLUTIONS,width,height)) {')
             java = change(java, 'width == 1280 ? "720p (Bachata Plus)"',

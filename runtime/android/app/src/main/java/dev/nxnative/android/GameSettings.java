@@ -465,6 +465,9 @@ final class GameSettings {
                 v -> a.frameGen(again)).value(a.frameGenValue()).chevron(a));
 
         // ---- Game options: the profile's own switches ----
+        if (BuildConfig.NX_PS4 && EldenResolution.supports(id))
+            options.add(new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.er_skip_logos), null)
+                    .toggle(a, Prefs.skipLogos(a, id), (button, on) -> Prefs.skipLogos(a, id, on)));
         if (prof != null && prof.vegetationDetail) {
             Ui.Setting vegetation = new Ui.Setting(a, R.drawable.ic_tune, Tx.s(R.string.game_full_vegetation), null)
                     .toggle(a, Prefs.fullVegetation(a, id), (button, on) -> { Prefs.fullVegetation(a, id, on); refresh[0].run(); });

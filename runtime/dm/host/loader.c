@@ -718,6 +718,22 @@ static int render_cfg_row(const char *build) {
     for (int i = 0; i < DM_GAME_NRENDER_CFG; i++) if (rows[i].build[0] && !strcmp(rows[i].build, build)) return 1;
     return 0;
 }
+// TitleStep::STEP_BeginLogo already has a path straight to STEP_BeginTitle.
+// Fall through to it on this launch only, before the private image becomes executable.
+static void elden_skip_logos(module_t *m) {
+    const char *skip = getenv("DM_ER_SKIP_LOGOS");
+    if (!skip || strcmp(skip, "1") || strcmp(m->build_id, "ae47a0f46afa8322153bc8541855a908")) return;
+    const size_t offset = 0x1681350;
+    if (m->file_image_len < offset + 8) return;
+    uint32_t *code = (uint32_t *)(m->base + offset);
+    if (code[0] != 0x3942d669u || code[1] != 0x34000149u) {
+        LOG("ER: unrecognized logo check, keeping original startup");
+        return;
+    }
+    code[1] = 0xd503201fu; // nop the conditional branch into logo setup
+    LOG("ER: skipping intro logos");
+}
+
 // Tarnished Edition 1.0.1 uses a table indexed by flip mode minus four.
 // PR #14 identified mode 4 as a second limiter. Use mode 5's step for
 // both entries only on explicit opt-in. Host pacing remains independent.
@@ -956,6 +972,7 @@ static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro || render_cfg_row(m->build_id)) return;
     elden_resolution(m);
     elden_timing(m);
+    elden_skip_logos(m);
     elden_quality_trial(m);
     elden_pool_trial(m);
     elden_cutscene_guard(m);

@@ -66,6 +66,10 @@ Keep your `.nup` file in its original location after importing it.
 
 ## Graphics and performance
 
+To skip the opening logos, turn on **Skip intro logos** for each edition you use.
+On Switch 2, open **Performance → Game → Game options**. On PS4, open **Performance → Resolution & FPS**.
+The setting takes effect on the next launch. Turn it off to restore the original startup sequence.
+
 Graphics and performance are still being tested and optimized across both editions. Frame rates, visual quality and stability may vary depending on your device.
 
 ## Protect your saves
