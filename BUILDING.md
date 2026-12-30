@@ -12,7 +12,13 @@ A regular clone of this repository contains the full [runtime source](runtime/),
 
 The standalone build reads [the game profile](runtime/dm/games/0400F5802371E000/) and [tessellation header](runtime/dm/gfx/vk_android/vka_tess.h) in place. The standalone build fetches the pinned [MaliBridge by ASEbrahim](https://github.com/ASEbrahim/MaliBridge) revision with Git on first use. Install Android SDK CMake 3.22.1. The script builds only the Vulkan layer with the local Android adapter and includes its corresponding source and notices in the APK. Run the commands below from the repository root.
 
-## Build the standalone APK
+## Build the dual-edition APK
+
+For the combined Switch 2 and PS4 app, follow the setup below and use
+`python build-standalone.py --dual-update`. This stages the pinned PS4 dependencies
+and produces `draft/Elden-Native-Update.apk` with the main application ID.
+The output is debug-signed. Sign it with the matching release key before updating
+a release-signed installation.
 
 The build uses the Android SDK under `%LOCALAPPDATA%\Android\Sdk`, API 36, NDKs 28.2.13676358 and 30.0.16248370, a Gradle-compatible JDK, Rust with the Android ARM64 target, and the upstream Android build prerequisites. Set up the Python environment used by the build script.
 
@@ -23,7 +29,7 @@ python -m venv "$env:TEMP/er-nup-env"
 New-Item -ItemType Directory -Force draft
 ```
 
-Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Turnip Gen8 V39 driver archive in `draft/Turnip_Gen8_V39.zip`. Download [Banner Standard R2](https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261217-r2/Turnip-v27.0.0-20261217-r2.zip) to `draft/Turnip-v27.0.0-20261217-r2.zip`. The script verifies all three SHA-256 hashes and checks both bundled drivers in the APK. Run `python build-standalone.py` to produce `draft/Elden-Native.apk` and its checksum. This is a debug-signed Play build.
+Place the original v0.3.54 Android release in `draft/bn-original.apk` and the Turnip Gen8 V39 driver archive in `draft/Turnip_Gen8_V39.zip`. Download [Banner Standard R2](https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261217-r2/Turnip-v27.0.0-20261217-r2.zip) to `draft/Turnip-v27.0.0-20261217-r2.zip`. The script verifies all three SHA-256 hashes and checks both bundled drivers in the APK.
 
 ## Development
 
