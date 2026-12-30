@@ -771,6 +771,19 @@ static void fps_limit_wait(void) {
     int lim = limit_raw();
     static uint64_t next;
     if (!lim || dm_fps_limit_step()) { next = 0; return; }   // none, or the frame step holds it (dm_fps_limit_step)
+    // Switch 1.0.1 still loads title assets around present 120. Allow up to
+    // 2.5 seconds of 60 Hz presents without changing the engine timestep,
+    // the saved cap or the cap reported to the renderer.
+    static uint32_t startup_frames;
+    uint32_t frame = atomic_load_explicit(&g_presents, memory_order_relaxed);
+    if (frame == 0 && lim == 30) {
+        const char *boot = getenv("DM_ER_STARTUP"), *rate = getenv("DM_ER_TIMING");
+        if (boot && !strcmp(boot, "1") && rate && !strcmp(rate, "60")) startup_frames = 150;
+    }
+    if (frame < startup_frames && lim == 30) {
+        lim = 60;
+        if (frame + 1 == startup_frames) LOG("ER: startup pacing complete, returning to the configured frame limit");
+    }
     uint64_t now = plat_abs_time(), period = 1000000000ull / (uint64_t)lim;   // the platform's monotonic clock and sleep (plat.h): clock_nanosleep is Linux only
     if (next > now && next - now <= period) { plat_wait_until(next); now = next; }
     next = (next > now || (next && now - next < period / 2) ? next : now) + period;   // keep the phase through small lateness, restart after a long frame

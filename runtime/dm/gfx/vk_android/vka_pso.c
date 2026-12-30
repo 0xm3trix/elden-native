@@ -237,6 +237,10 @@ static void pc_open_once(void) {
     if (r) { g_pc = VK_NULL_HANDLE; VRED("vkCreatePipelineCache %d: pipelines are built without a cache", r); }
     else VLOG("pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : e && !strcmp(e, "0") ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
               g_pck.n, (unsigned long long)g_pck.dead);
+    // A warm Switch launch already has a cache on disk. Start the regular
+    // save interval here instead of rewriting it on the first submission
+    // while background workers are still prewarming the same pipelines.
+    if (!r && n && VKA_ENV("DM_ER_STARTUP", 0) == 1) g_save_ns = now_ns();
     free(data);
     unf_load();
     pw_load();

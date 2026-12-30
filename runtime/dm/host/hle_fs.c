@@ -299,7 +299,24 @@ static Result mount_ex(const char *name, const char *dir, int ro, int txn, int s
         // A path that is neither is a stale or mistyped one (an old run command still naming the RomFS folder a rebuild replaced with RomFS.img): stop here, not at the game's
         // first failed read (Echoes of Wisdom crashed 0.3 s after nnMain, GitHub issue #615). Add-on content and system data check their own paths before they mount
         const char *bad = NULL;
-        if (nup_is_spec(dir)) { if (!(g_mnt[s].img = img_open(dir))) bad = "cannot be used as a NUP package (the log line above says why)"; }
+        if (nup_is_spec(dir)) {
+            // Elden Ring mounts the same picked file as boot_param: and rom:.
+            // Both mounts live for the process. Share only a raw, read-only
+            // index with positional reads, never a decompression cache.
+            const char *startup = getenv("DM_ER_STARTUP");
+            if (startup && !strcmp(startup, "1") && !strcmp(name, "rom") && !strncmp(dir, "fd:", 3)) {
+                for (int i = 0; i < g_nmnt; ++i) {
+                    mount_t *boot = &g_mnt[i];
+                    if (mnt_named(boot, "boot_param") && boot->ro && !boot->aoc && boot->img &&
+                        !strcmp(boot->dir, dir) && boot->img->aux && !((nup_aux *)boot->img->aux)->nz) {
+                        g_mnt[s].img = boot->img;
+                        LOG("fs rom: reusing boot_param NUP index");
+                        break;
+                    }
+                }
+            }
+            if (!g_mnt[s].img && !(g_mnt[s].img = img_open(dir))) bad = "cannot be used as a NUP package (the log line above says why)";
+        }
         else if (stat(dir, &ist) || !(S_ISDIR(ist.st_mode) || S_ISREG(ist.st_mode))) bad = "are missing: neither a folder nor a RomFS image";
         else if (S_ISREG(ist.st_mode) && !(g_mnt[s].img = img_open(dir))) bad = "are not a complete RomFS image";
         if (bad && soft) {

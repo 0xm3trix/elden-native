@@ -1,5 +1,31 @@
 ﻿# REDMAGIC 11S Pro test build
 
+## Switch 2 startup in the dual APK, 30 December 2026
+
+Tested on NX809J with Tarnished Edition 1.0.1, Turnip Gen8 V39, the same picked
+NUP, a warm pipeline cache, Skip intro logos and 60 FPS timing enabled, and a
+30 FPS cap. Each run started a fresh game process from the warm launcher via
+`adb shell am start -W -n dev.eldennative.android/.Launch --es title_id 0400F5802371E000`.
+Stop at the title screen through the in-game panel before each repeat.
+
+| Build | Seconds to visible title, in run order | Median |
+| --- | --- | --- |
+| Dual with logo skip | 11.73, 11.50, 17.58 | 11.73 |
+| Dual with startup changes | 10.01, 10.67, 10.00 | 10.01 |
+
+Times are approximate, from launch to the first sample showing the gold title.
+Samples were about 0.6–0.9 seconds apart. At 2688 × 1216, sample every fourth
+pixel in both axes over x=485..2189, y=288..477. Count pixels where red exceeds
+90 and blue is below 82% of red. The threshold was 2,200 pixels. The slow
+baseline stayed in portrait for several seconds. This test does not establish
+a fix for that delay.
+
+Check the host log for one NUP index and `fs rom: reusing boot_param NUP index`.
+Only raw, identical descriptor-backed mounts qualify. With these settings,
+the first 150 presents can run at 60 Hz. Frame 151 returned to 33.3 ms.
+The warm Vulkan cache was written on the normal save interval.
+Cold shader preparation and loading a save were outside this measurement.
+
 ## Standalone Play APK
 
 ### ZeroFG and ZeroPacer on Android
