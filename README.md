@@ -34,7 +34,7 @@ Elden Native features on-device game preparation, custom mobile touch controls, 
 - Compatible ARM64 processor with RCpc support.
 - 4 KB memory pages.
 - Your own PS4 game package or extracted game folder.
-- Supported versions are **1.00** (base game) and **1.17** (update). Install the base game before applying the update.
+- Supported versions are **1.00** (base game), **1.17** (update) and **1.24** (update for `CUSA18723` only). Install the base game before applying an update.
 - Recognized title IDs are `CUSA18581`, `CUSA18723`, `CUSA28527` and `CUSA28863`.
 
 > **PS4 support is experimental.** Compatibility, performance and stability may vary between devices.
@@ -68,7 +68,9 @@ Keep your `.nup` file in its original location after importing it.
 
 For **CUSA18723**, install the base game first. In **PS4 → Settings → Game files → Install PKG**, choose **Update** and select the matching 1.24 package. Updates replace files in the selected folder. To keep 1.00 playable, select a separate copy of the base game before updating.
 
-Choose **Install PKG → DLC** once for **Shadow of the Erdtree** and again for **Tarnished Pack**. Use packages matching the selected game's title ID. **Game files** shows the installed package version and detected add-ons. The 1.24 package tested here uses the same executable as the supported 1.17 build. Other executable revisions still require separate verification.
+Choose **Install PKG → DLC** once for **Shadow of the Erdtree** and again for **Tarnished Pack**. Use packages matching the selected game's title ID.
+
+Check **PS4 → Settings → Game files** for the installed package version and detected add-ons. The title screen may still show **1.17** because the tested **1.24** package uses the same executable as the supported 1.17 build. Other executable revisions still require separate verification.
 
 ## Graphics and performance
 
