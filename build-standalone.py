@@ -112,7 +112,7 @@ subprocess.run([cm / "cmake.exe", "--build", build, "--target", layer, "-j", "4"
 layer_lib = "lib" + layer + ".so"
 shutil.copyfile(build / layer_lib, libs / layer_lib)
 subprocess.run([app / "gradlew.bat", "-PnxGames=0400F5802371E000", "-PnxPlay=true",
-                *extra, "-PnxVersion=0.30", "-PnxVersionCode=12",
+                *extra, "-PnxVersion=0.31", "-PnxVersionCode=13",
                 f"-PnxTurnipAssets={assets}",
                 "-PnxPackEngine=native", f"-PnxPackStage={stage}", f"-PnxPython={python}",
                 "--max-workers=3", "assembleDebug",
