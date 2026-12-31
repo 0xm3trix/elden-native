@@ -20,6 +20,13 @@ and produces `draft/Elden-Native-Update.apk` with the main application ID.
 The output is debug-signed. Sign it with the matching release key before updating
 a release-signed installation.
 
+The PS4 runtime uses the [Daedalus 0.1.1 release APK](https://github.com/erickmendes22/Elden-Ring-Daedalus-Android/releases/tag/0.1.1)
+for native libraries and the bundled ER23 driver. The release tag points to an older source tree.
+For Java sources, `runtime/android/prepare_ps4.py` pins [ER164](https://github.com/erickmendes22/Elden-Ring-Daedalus-Android/commit/fed0bc0afe5f969d192de76cd569d43a82483893),
+the last revision on the release branch before publication with the matching version code (111126).
+The script checks the APK and renderer hashes before adapting the in-game overlay.
+Run `python runtime/android/test_dual_apk.py --dual-update` after building.
+
 The build uses the Android SDK under `%LOCALAPPDATA%\Android\Sdk`, API 36, NDKs 28.2.13676358 and 30.0.16248370, a Gradle-compatible JDK, Rust with the Android ARM64 target, and the upstream Android build prerequisites. Set up the Python environment used by the build script.
 
 ```powershell

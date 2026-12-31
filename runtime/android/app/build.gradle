@@ -247,7 +247,7 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        if (dualStage) testInstrumentationRunner 'dev.unchartedg2.game.DualProbe'
+        if (dualStage) testInstrumentationRunner 'com.daedalus.eldenring.DualProbe'
         applicationId isolatedPs4 ? 'dev.eldennative.android.dual' : nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.eldennative.android' : nxApp ? "dev.nxnative.android.$nxApp" : 'dev.nxnative.android'
         resValue 'string', 'app_name', isolatedPs4 ? 'Elden Native Dual' : nxPlay || nxLive ? 'Elden Native' : nxApp ? nxLabel : 'Elden Native test'
         minSdk nxMinSdk

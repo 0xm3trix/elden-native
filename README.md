@@ -64,11 +64,21 @@ Keep your `.nup` file in its original location after importing it.
 3. Follow the on-screen preparation instructions.
 4. Once preparation finishes, tap **Launch Game** on the home screen.
 
+#### PS4 updates and DLC
+
+For **CUSA18723**, install the base game first. In **PS4 → Settings → Game files → Install PKG**, choose **Update** and select the matching 1.24 package. Updates replace files in the selected folder. To keep 1.00 playable, select a separate copy of the base game before updating.
+
+Choose **Install PKG → DLC** once for **Shadow of the Erdtree** and again for **Tarnished Pack**. Use packages matching the selected game's title ID. **Game files** shows the installed package version and detected add-ons. The 1.24 package tested here uses the same executable as the supported 1.17 build. Other executable revisions still require separate verification.
+
 ## Graphics and performance
 
 To skip the opening logos, turn on **Skip intro logos** for each edition you use.
 On Switch 2, open **Performance → Game → Game options**. On PS4, open **Performance → Resolution & FPS**.
 The setting takes effect on the next launch. Turn it off to restore the original startup sequence.
+
+On PS4, open **Performance → Graphics patches** to adjust five groups of effects.
+Use **World detail → Grass density** to reduce grass independently. Reduced density can leave visible gaps.
+**Turbo mode (GPU)** under **Resolution & FPS** requests higher GPU clocks during play and may increase heat and battery use.
 
 Graphics and performance are still being tested and optimized across both editions. Frame rates, visual quality and stability may vary depending on your device.
 
@@ -84,7 +94,7 @@ Graphics and performance are still being tested and optimized across both editio
 
 ### PlayStation 4
 
-Versions **1.00** and **1.17** use separate saves. A PS4 save backup ZIP includes both versions.
+Versions **1.17** and **1.24** share a save profile. Version **1.00** uses a separate profile. A PS4 save backup ZIP includes both profiles. Back up saves before updating.
 
 ## Quick fixes for Switch 2
 

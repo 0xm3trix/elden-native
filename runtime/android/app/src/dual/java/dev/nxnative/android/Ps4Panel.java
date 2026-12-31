@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.widget.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Elden Native navigation around the live PS4 controls. No Switch preferences are written. */
 public final class Ps4Panel {
@@ -262,6 +263,37 @@ public final class Ps4Panel {
     public static void driverChoice(LinearLayout parent, RadioGroup options, String title) {
         parent.setTag(RadioGroup.class);
         parent.addView(choice(options, title, R.drawable.er_chip));
+    }
+
+    public static void effect(LinearLayout group, String title, String on, String off,
+                              String mixed, int selected, Consumer<Boolean> saveDisabled) {
+        // A switch cannot represent legacy groups with only some effects disabled.
+        if (selected < 0) {
+            performanceChoice(group, title, on, off, mixed, selected, saveDisabled);
+            return;
+        }
+        Switch toggle = new Switch(group.getContext());
+        toggle.setText(title);
+        toggle.setChecked(selected == 0);
+        toggle.setOnCheckedChangeListener((button, enabled) -> saveDisabled.accept(!enabled));
+        group.addView(toggle);
+    }
+
+    public static void performanceChoice(LinearLayout group, String title, String first, String second,
+                                         String mixed, int selected, Consumer<Boolean> save) {
+        Context c = group.getContext();
+        String[] labels = {first, second};
+        int[] current = {selected};
+        Action action = new Action(c);
+        action.setText(title + " · " + (selected < 0 ? mixed : labels[selected]));
+        action.setOnClickListener(v -> new Dialog(c).setTitle(title)
+                .setSingleChoiceItems(labels, current[0], (dialog, index) -> {
+                    save.accept(index == 1);
+                    current[0] = index;
+                    action.setText(title + " · " + labels[index]);
+                    dialog.dismiss();
+                }).setNegativeButton(android.R.string.cancel, null).show());
+        group.addView(action);
     }
 
     private void bindRows(LinearLayout group, int icon) {

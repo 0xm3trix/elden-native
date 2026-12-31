@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import android.content.Context;
 import java.nio.ByteBuffer;
@@ -29,7 +29,7 @@ final class SetupProbe {
                 if (!id.equals(read) || EldenFiles.supportedTitle(read) != id.equals("CUSA18581"))
                     throw new AssertionError("Unexpected TITLE_ID " + read);
             }
-            String driver = "Turnip_V41_Elden_Ring_ER16_Profile_G8";
+            String driver = EldenDriver.BUNDLED_DIRECTORY;
             try (ZipInputStream in = new ZipInputStream(context.getAssets().open("drivers/" + driver + ".zip"))) {
                 for (ZipEntry entry; (entry = in.getNextEntry()) != null;) {
                     String name = entry.getName();
@@ -39,9 +39,8 @@ final class SetupProbe {
             }
             JSONObject info = new JSONObject(new String(Files.readAllBytes(root.resolve("meta.json")),
                                                        StandardCharsets.UTF_8));
-            if (!driver.equals(info.getString("name").replaceAll("[^A-Za-z0-9._-]+", "_"))
-                    || !"ER16-profile".equals(info.getString("packageVersion")))
-                throw new AssertionError("PS4 Turnip package mismatch");
+            EldenDriver.bundledDirectory(driver, info.getString("name"),
+                    info.getString("packageVersion"), info.getString("libraryName"));
             EldenDriver.validate(root.toFile(), info.getString("libraryName"));
         } finally {
             EldenFiles.remove(root.toFile());

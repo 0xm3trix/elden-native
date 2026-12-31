@@ -11,7 +11,7 @@ from prepare_ps4 import APP, CACHE
 ADB = Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk/platform-tools/adb.exe"
 PKG = "dev.eldennative.android.dual"
 HOME = PKG + "/dev.nxnative.android.MainActivity"
-PS4 = PKG + "/dev.unchartedg2.game.Launcher"
+PS4 = PKG + "/com.daedalus.eldenring.Launcher"
 
 
 def adb(*args):
@@ -62,7 +62,7 @@ def main():
                 APP / "build/outputs/apk/androidTest/debug/nxnative-debug-androidTest.apk"):
         if "Success" not in adb("install", "-r", apk):
             raise AssertionError("Installation failed for " + str(apk))
-    runner = PKG + ".test/dev.unchartedg2.game.DualProbe"
+    runner = PKG + ".test/com.daedalus.eldenring.DualProbe"
     result = adb("shell", "am", "instrument", "-w", "-e", "edition", "switch", runner)
     print(result)
     if "INSTRUMENTATION_CODE: -1" not in result or "switch=host and input bridge loaded" not in result:

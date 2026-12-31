@@ -10,15 +10,15 @@ ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "draft"
 APP = ROOT / "runtime/android/app"
 REPO = "https://github.com/erickmendes22/Elden-Ring-Daedalus-Android"
-REV = "3bbb7afd4fd05100832bd035f1299a67ea8f5ea3"
+REV = "fed0bc0afe5f969d192de76cd569d43a82483893"
 SDL = "829a65d769d935c4852f8159e964312c0957260a"
-SHA = "4708339a20c6091b04dc0e3b4ae34f487433ab529ec4e778f4e2431864e0d3cd"
+SHA = "dc78dbed9cbd332bc259f3f6d86307df1d772b622ec9c6131c663125954b5d30"
 STAGE = CACHE / "dual-stage"
 HOOKS = {"libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so"}
 
 # The upstream APK supplies its renderer as a prebuilt ARM64 library. These are the
 # UI-only changes to gpu/shim/bbport_overlay.cpp in REV. Keep the release APK intact.
-GPU_SHA = "bb682ac43dbd266355583761680cd1e18f194a19e558616da643e4fcd22fdd81"
+GPU_SHA = "116e446912a6e4b8b7c1fea204cc746ea07d1f0b3b680d24a6cfb94a38e5c41a"
 
 
 def elden_overlay(renderer):
@@ -28,7 +28,7 @@ def elden_overlay(renderer):
     out = bytearray(renderer)
 
     def edit(address, expected, replacement):
-        # The executable PT_LOAD maps offset 0x9d0ab0 to VA 0x9d4ab0 in this release.
+        # The executable PT_LOAD maps offset 0x9d41a0 to VA 0x9d81a0 in this release.
         pos = address - 0x4000
         if out[pos:pos+4] != expected.to_bytes(4, "little"):
             raise ValueError(f"Unexpected PS4 overlay instruction at {address:#x}")
@@ -39,14 +39,14 @@ def elden_overlay(renderer):
 
     # HandleEvent: Android owns menu gestures and shortcuts. Continue forwarding
     # fingers to the gamepad. Leave unrelated SDL events and IME processing alone.
-    edit(0xc7d0e4, 0x94002109, 0x2a1f03e0)  # AndroidTouch -> TouchAction::None
-    jump(0xc7d134, 0x54000161, 0xc7d160)   # skip Insert toggle
-    jump(0xc7d340, 0x54000281, 0xc7d390)   # skip native L3 + R3 toggle
+    edit(0xc8b86c, 0x9400215e, 0x2a1f03e0)  # AndroidTouch -> TouchAction::None
+    jump(0xc8b8bc, 0x54000161, 0xc8b8e8)   # skip Insert toggle
+    jump(0xc8bac8, 0x54000281, 0xc8bb18)   # skip native L3 + R3 toggle
     # Render: omit AndroidMenu, FpsCounter and AndroidMenuButton. In particular
     # the frame counter still updates even with the Android HUD switched off.
-    edit(0xc7e728, 0x94001028, 0xd503201f)
-    jump(0xc7e778, 0x5400a021, 0xc7fb7c)
-    edit(0xc7fb9c, 0x94000a92, 0xd503201f)
+    edit(0xc8ceb0, 0x94000fb0, 0xd503201f)
+    jump(0xc8cf00, 0x5400a021, 0xc8e304)
+    edit(0xc8e324, 0x94000a92, 0xd503201f)
     return bytes(out)
 
 
@@ -96,8 +96,8 @@ def adapt_preparation(java):
     private void prepare() {
         if (busy) return;''')
     java = change(java, 'prepare(intent.getBooleanExtra("play", false));', 'prepare();')
-    java = change(java, '            prepare(true);', '            prepare();')
-    java = change(java, '                if (failure == null && thenPlay) play();',
+    java = change(java, '            if (allowPrepare) prepare(true);', '            if (allowPrepare) prepare();')
+    java = change(java, '                if (failure == null && thenPlay) play(false);',
                   """                if (failure == null) {
                     if (dir.equals(folder()) && prepared()) returnHome();
                     else status("The selected game changed or preparation was incomplete. Please try again.");
@@ -119,26 +119,58 @@ def adapt_installer(java):
     return java
 
 
+def adapt_package(java):
+    # CUSA18723 package 01.24 carries the supported Gr 1.17.0 executable.
+    # Keep PatchRecipe's executable hash and original-byte checks unchanged.
+    java = change(java, '(update?"01.17":"01.00").equals(version)',
+                  '(update?Ps4Content.supportsUpdate(id,version):"01.00".equals(version))')
+    java = change(java, ' (01.00 / 01.17)', ' (01.00 / 01.17 / CUSA18723 01.24)')
+    java = change(java, 'private static Map<String,String> metadata(', 'static Map<String,String> metadata(')
+    return change(java, '        check(marker.delete(),"PKG marker");',
+                  '''        if (dlc) check(Ps4Content.matchesDlc(target,id,label),"DLC CONTENT_ID");
+        else if (update) check(Ps4Content.matchesUpdate(target,id,version),"Update TITLE_ID / APP_VER");
+        check(marker.delete(),"PKG marker");''')
+
+
 def adapt_launcher(java):
     # Keep the runtime, import, driver and save handling from the pinned version.
-    # Only change how the dual app presents the PS4 setup and validates a folder.
-    start = java.index("        // Request before any game/storage action")
-    java = java[:start] + java[java.index("        buildViews();", start):]
+    # Upgrade the bundled driver without overriding imported drivers.
+    for assignment in ('putString("driver","er22")', 'putString("driver", "er22").putBoolean("er22_v3_default", true)'):
+        java = change(java, assignment, assignment.replace('"er22"', 'driver().startsWith("pkg:") ? driver() : "er22"'))
+    # Route the new controls through the same settings rows as resolution and fullscreen.
+    java = change(java, '// Both choices remain visible. The saved EBOOT preference has negative polarity:',
+                  '// The saved EBOOT preference has negative polarity:')
+    java = change(java, 'until the user selects one of the two buttons.', 'until the user chooses a value.')
+    java = change(java, 'erChoice(group,er(en,pt),er("On","Ligado"),er("Off","Desligado"),selected,off->{',
+                  'Ps4Panel.effect(group,er(en,pt),er("On","Ligado"),er("Off","Desligado"),er("Mixed","Misto"),selected,off->{')
+    start = java.index('        erChoice(group,title,first,second,secondSelected?1:0,save);')
+    end = java.index('    private void eldenAbout(', start)
+    java = java[:start] + """        Ps4Panel.performanceChoice(group,title,first,second,null,secondSelected?1:0,save);
+    }
+
+""" + java[end:]
+    start = java.index('        check(games, er("Turbo mode (GPU)"')
+    end = java.index('        // The validated optimization suite', start)
+    turbo = java[start:end].replace('(games,', '(options,')
+    java = java[:start] + java[end:]
     java = change(java, 'text(titles,"DAEDALUS",11,true)', 'text(titles,"PLAYSTATION 4",11,true)')
     java = change(java, 'text(titles,"ELDEN RING",30,false)', 'text(titles,"ELDEN NATIVE",30,false)')
     java = change(java, 'private Button homeAccessButton;', 'private Button homeAccessButton, homeChoose, homePackage;')
     java = change(java, 'button(games,"Choose game folder",', 'homeChoose = button(games,"Choose game folder",')
     java = change(java, 'button(games,er("Install PKG","Instalar PKG"),', 'homePackage = button(games,er("Install PKG","Instalar PKG"),')
     java = change(java, "homeFolderInfo.setMaxLines(3);", "homeFolderInfo.setMaxLines(5);")
-    java = change(java, '        games.addView(gameSelect);',
-                  '''        games.addView(gameSelect);
+    java = change(java, '        homeFolderInfo = note(games, "");',
+                  '''        homeFolderInfo = note(games, "");
         if (Ps4Platform.ISSUE != null) note(games, Ps4Platform.ISSUE);''')
+    java = change(java, 'playButton==null', 'panel==null')
+    start = java.index('        if (setupScroll!=null) {')
+    java = java[:start] + java[java.index('    }\n\n    private void status(',start):]
     java = change(java, '            homeFolderInfo.setText(problem == null ? details : AppLanguage.text(problem));',
                   '''            if (problem != null && problem.equals(Ps4Platform.ISSUE))
                 homeFolderInfo.setText("PS4 folder recognized. Title ID " + sfoValue(dir, "TITLE_ID"));
             else homeFolderInfo.setText(problem == null ? details : AppLanguage.text(problem));''')
     java = change(java, 'private Button accessButton, playButton;', 'private Button accessButton;')
-    java = change(java, '        playButton = primaryButton(games, standalone ? "Play" : "CONTINUE ADVENTURE", v -> play());', '')
+    java = change(java, '        playButton = primaryButton(games, "Play", v -> play());', '')
     java = change(java, '        playButton.setEnabled(problem == null && !busy);', '''        dev.nxnative.android.HomeEdition.publishReady(this, problem == null);
         homeChoose.setVisibility(access ? View.VISIBLE : View.GONE);
         homeChoose.setEnabled(!busy);
@@ -146,12 +178,13 @@ def adapt_launcher(java):
         homePackage.setEnabled(!busy && Ps4Platform.ISSUE == null);
         homePackage.setAlpha(homePackage.isEnabled() ? 1f : .5f);
         if (!access) homeFolderInfo.setText(dev.nxnative.android.R.string.home_ps4_file_access);''')
-    java = change(java, '        if (dir.isEmpty()) return "Choose the folder of your decrypted game.";',
-                  '''        if (eldenRingApp()) {
-            String issue = folderProblem(dir);
-            return issue != null ? issue : Ps4Platform.ISSUE;
-        }
-        if (dir.isEmpty()) return "Choose the folder of your decrypted game.";''')
+    start = java.index("    private String problems(String dir) {")
+    java = java[:start] + """    private String problems(String dir) {
+        String issue = folderProblem(dir);
+        return issue != null ? issue : Ps4Platform.ISSUE;
+    }
+
+""" + java[java.index("    /** The stamp of a preparation", start):]
     java = change(java, '    private void setFolder(String path) {', '''    private String folderProblem(String path) {
         return Ps4Setup.folderProblem(path, MODULES, ELDEN_RING_WEB_API,
                 dir -> sfoValue(dir, "TITLE_ID"));
@@ -195,23 +228,36 @@ def adapt_launcher(java):
             if ("package".equals(Ps4Panel.route(this)) && homePackage.isEnabled()) homePackage.performClick();
         }''')
     java = adapt_preparation(java)
-    java = change(java, '            check(options,"60 FPS","elden_patch_60fps",true);',
-                  """            erPatch(options,PatchRecipe.EldenEffect.SKIP_LOGOS,"Pular logotipos de abertura");
+    rate = '            erChoice(options,er("Frame rate"'
+    java = change(java, rate,
+                  """            check(options,"Skip intro logos","elden_skip_logos",false);
             check(options,"Widescreen (experimental)","elden_widescreen",false);
             note(options,"Match the render height to the screen on next launch. Keep Fullscreen off to preserve proportions.");
-            check(options,"60 FPS","elden_patch_60fps",true);""")
+""" + turbo + rate)
     java = change(java, 'case DYNAMIC_SHADOWS:', 'case DYNAMIC_SHADOWS: case SKIP_LOGOS:')
-    java = change(java, '        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());',
-                  """        if (elden && prefs.getBoolean("elden_widescreen",false)) {
+    java = change(java, '        String resolution = eldenRingResolution();',
+                  """        String resolution = eldenRingResolution();
+        if (prefs.getBoolean("elden_widescreen",false)) {
             android.graphics.Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
             resolution = Ps4Screen.renderSize(resolution,bounds.width(),bounds.height());
-        }
-        if (!standalone) resolution = UpscalePreset.input(upscale, chosenResolution());""")
+        }""")
     java = adapt_panels(adapt_controls(java))
     java = change(java, 'Documents/elden-ring-daedalus', 'Documents/Elden Native/PS4')
     java = change(java, '"Elden-Ring-"+System.currentTimeMillis()', '"Elden-Native-PS4-"+System.currentTimeMillis()')
-    java = change(java, 'Backups include both versions.', 'PS4 saves only. Backups include the 1.00 and 1.17 profiles. Switch 2 saves are separate.')
-    java = change(java, 'O backup inclui os saves da 1.00 e da 1.17.', 'O backup inclui os saves de PS4 da 1.00 e da 1.17. Os saves do Switch 2 ficam separados.')
+    java = change(java, 'Backups include both versions.', 'PS4 saves only. Versions 1.17 and 1.24 share a profile. Backups also include the separate 1.00 profile.')
+    java = change(java, 'O backup inclui os saves da 1.00 e da 1.17.', 'As versões 1.17 e 1.24 compartilham um perfil. O backup também inclui o perfil separado da 1.00.')
+    java = change(java, 'AppLanguage.text("Update"),"DLC"',
+                  'AppLanguage.text("Update")+" · 1.17 / 1.24","DLC · Shadow of the Erdtree / Tarnished Pack"')
+    java = change(java, 'folderInfo.setText(AppLanguage.text((title != null ? title : "?") + "  " + (id != null ? id : "?")));',
+                  '''folderInfo.setText(Ps4Content.summary(new File(dir),title,id,sfoValue(dir,"APP_VER")));''')
+    java = change(java, '.replace("Elden Ring Gr 1.17.0","Elden Ring 1.17")',
+                  '.replace("Elden Ring Gr 1.17.0","01.24".equals(sfoValue(dir,"APP_VER")) ? "Elden Ring 1.24" : "Elden Ring 1.17")')
+    java = change(java, 'if (games == ELDEN_RING) {\n            b.append("ER-dual-035',
+                  '''if (games == ELDEN_RING) {
+            File sfo = new File(dir,"sce_sys/param.sfo");
+            if ("01.24".equals(sfoValue(dir,"APP_VER")))
+                b.append("01.24 ").append(sfo.length()).append(' ').append(sfo.lastModified()).append('\\n');
+            b.append("ER-dual-035''')
     return java
 
 
@@ -325,7 +371,6 @@ def adapt_panels(java):
         ('button(driverRow, ring ? er("Download"', 'er_update'),
         ('button(driverRow, ring ? er("Remove"', 'er_clean'),
         ('button(options,er("Resolution"', 'ic_display'),
-        ('button(detail,title+grassLabels', 'er_picture'),
         ('button(folder, "Use this path"', 'er_check'),
         ('button(games,er("Install PKG"', 'ic_add'),
         ('button(helpCard, "Export log"', 'er_log'),
@@ -342,7 +387,7 @@ def adapt_panels(java):
     }
 
 """ + method)
-    start = java.index('        String version=ring?')
+    start = java.index('        String version=')
     end = java.index('    private static String er(',start)
     java = java[:start] + """        dev.nxnative.android.AboutPage.add(this, about, this::showLicenses);
         styleChildren(shell);
@@ -373,16 +418,16 @@ def adapt_panels(java):
 
 def stage():
     CACHE.mkdir(exist_ok=True)
-    apk = CACHE / "daedalus-0.1.0.apk"
+    apk = CACHE / "daedalus-0.1.1.apk"
     # Keep the previous stage usable if a download, Git read or Java adaptation fails.
     with tempfile.TemporaryDirectory(dir=CACHE, prefix="dual-build-") as temp:
         scratch = Path(temp)
         candidate = apk if apk.exists() else scratch / apk.name
         if candidate != apk:
-            urllib.request.urlretrieve(REPO + "/releases/download/0.1.0/Elden-Ring-Daedalus-0.1.0.apk",
+            urllib.request.urlretrieve(REPO + "/releases/download/0.1.1/Elden-Ring-Daedalus-0.1.1.apk",
                                        candidate)
         if hashlib.sha256(candidate.read_bytes()).hexdigest() != SHA:
-            raise ValueError("Daedalus 0.1.0 APK digest mismatch")
+            raise ValueError("Daedalus 0.1.1 APK digest mismatch")
         if candidate != apk:
             candidate.replace(apk)
         staged = scratch / "next"
@@ -425,9 +470,6 @@ def populate(staged, apk):
         if name.endswith("/EldenAot.java"):
             continue
         java = read(name).decode()
-        java = java.replace('"com.daedalus.eldenring".equals(activity.getPackageName())', 'true')
-        java = java.replace('"com.daedalus.eldenring".equals(getPackageName())', 'true')
-        java = java.replace('case "com.daedalus.eldenring":', 'case "dev.eldennative.android": case "dev.eldennative.android.dual":')
         java = java.replace('getSharedPreferences("launcher"', 'getSharedPreferences("ps4_launcher"')
         if name.endswith("/PatchRecipe.java"):
             java = change(java, '    enum EldenEffect {', '''    enum EldenEffect {
@@ -446,11 +488,15 @@ def populate(staged, apk):
                           'if (!Ps4Screen.supported(ELDEN_RESOLUTIONS,width,height)) {')
             java = change(java, 'width == 1280 ? "720p (Bachata Plus)"',
                           'width == 1280 && height == 720 ? "720p (Bachata Plus)"')
+        if name.endswith("/EldenPackage.java"):
+            java = adapt_package(java)
         if name.endswith("/PkgInstaller.java"):
             java = adapt_installer(java)
         if name.endswith("/Launcher.java"):
             java = adapt_launcher(java)
         if name.endswith("/GameActivity.java"):
+            java = change(java, '? Launcher.class : GameActivity.class);',
+                          '? dev.nxnative.android.MainActivity.class : GameActivity.class);')
             java = change(java, '    private boolean nativeLibrariesLoaded;',
                           '    private boolean nativeLibrariesLoaded;\n    private dev.nxnative.android.Ps4Touch mobileControls;')
             java = change(java, '    private dev.nxnative.android.Ps4Touch mobileControls;',
@@ -473,12 +519,12 @@ def populate(staged, apk):
             if (!isFinishing() && nativeLibrariesLoaded && !mBrokenLibraries)
             {
                 mobileControls = dev.nxnative.android.Ps4Touch.attach(this, mLayout);
-                overlay = dev.nxnative.android.Ps4Overlay.attach(this, mLayout, mobileControls, this::quitGame);
+                overlay = dev.nxnative.android.Ps4Overlay.attach(this, mLayout, mobileControls, this::returnToLauncher);
             }""")
             java = change(java, '        super.onResume();',
                           '        super.onResume();\n        if (mobileControls != null) mobileControls.resume(); if (overlay != null) overlay.resume();')
-            java = change(java, 'void onPause(){monitor.stop();',
-                          'void onPause(){if (overlay != null) overlay.pause(); if (mobileControls != null) mobileControls.pause();monitor.stop();')
+            java = change(java, 'void onPause(){releaseGpuTurbo();monitor.stop();',
+                          'void onPause(){releaseGpuTurbo();if (overlay != null) overlay.pause(); if (mobileControls != null) mobileControls.pause();monitor.stop();')
             java = change(java, 'File d = getExternalFilesDir(null);\n        return d != null ? d : getFilesDir();',
                           'return Ps4Environment.root(this);')
             java = change(java, 'new File(d, "home/.local/share").mkdirs();', 'Ps4Environment.prepare(new File(d));')
@@ -495,7 +541,7 @@ def populate(staged, apk):
         java = java.replace('if (eldenRingApp()) return "Elden Ring Daedalus";', 'if (eldenRingApp()) return "Elden Native · PS4";')
         java = java.replace('readAsset("licenses.txt")', 'readAsset("ps4/licenses.txt")')
         java = java.replace('getAssets().open("elden_landscape.webp")', 'getResources().openRawResource(dev.nxnative.android.R.drawable.er_home)')
-        put("java/dev/unchartedg2/game/" + Path(name).name, java.encode())
+        put("java/com/daedalus/eldenring/" + Path(name).name, java.encode())
     with zipfile.ZipFile(apk) as z:
         for name in z.namelist():
             if name.startswith("lib/arm64-v8a/") and name.endswith(".so"):
@@ -504,7 +550,7 @@ def populate(staged, apk):
                     lib = "libps4_" + lib[3:]
                 data = z.read(name)
                 put("jniLibs/arm64-v8a/" + lib, elden_overlay(data) if lib == "libbbgpu.so" else data)
-            elif name in ("assets/translations.json", "assets/drivers/Turnip_V41_Elden_Ring_ER16_Profile_G8.zip"):
+            elif name in ("assets/translations.json", "assets/drivers/Turnip_V41_Elden_Ring_ER23.zip"):
                 put(name, z.read(name))
         put("assets/ps4/licenses.txt", z.read("assets/licenses.txt"))
     manifest = (APP / "src/main/AndroidManifest.xml").read_text(encoding="utf8")

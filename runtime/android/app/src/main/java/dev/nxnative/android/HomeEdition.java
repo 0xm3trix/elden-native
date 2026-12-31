@@ -79,7 +79,7 @@ public final class HomeEdition {
     }
 
     private static Intent launcher(MainActivity a, String panel) {
-        return new Intent().setClassName(a, "dev.unchartedg2.game.Launcher").putExtra(PANEL, panel);
+        return new Intent().setClassName(a, "com.daedalus.eldenring.Launcher").putExtra(PANEL, panel);
     }
 
     static void open(MainActivity activity, String panel) {

@@ -26,7 +26,7 @@ class DualBuild(unittest.TestCase):
 
     def test_runtime_payloads(self):
         lib = "lib/arm64-v8a/"
-        with zipfile.ZipFile(ps4.CACHE / "daedalus-0.1.0.apk") as original:
+        with zipfile.ZipFile(ps4.CACHE / "daedalus-0.1.1.apk") as original:
             for path in original.namelist():
                 if path.startswith(lib) and path.endswith(".so"):
                     name = Path(path).name
@@ -42,14 +42,14 @@ class DualBuild(unittest.TestCase):
         for name in ("nxpack", "ps4platform", "nxhost_0400F5802371E000", "nxlaunch_0400F5802371E000", "dmsh_xlate"):
             self.assertGreater(self.apk.getinfo(lib + "lib" + name + ".so").file_size, 0)
         for path in ("ps4/licenses.txt", "ps4/sources.txt", "pack/python.zip", "pack/tools.zip",
-                     "translations.json", "drivers/Turnip_V41_Elden_Ring_ER16_Profile_G8.zip"):
+                     "translations.json", "drivers/Turnip_V41_Elden_Ring_ER23.zip"):
             self.assertGreater(self.apk.getinfo("assets/" + path).file_size, 0)
         self.assertFalse(any(p.lower().endswith((".pkg", ".nup", "eboot.bin")) for p in self.apk.namelist()))
 
     def test_elden_only_overlay(self):
         renderer = self.apk.read("lib/arm64-v8a/libbbgpu.so")
         self.assertEqual(hashlib.sha256(renderer).hexdigest(),
-                         "bf9318b0e1c077f3775c231853a682ff567c3dcba694d2d0eff4c67e1cfa5e76")
+                         "75f31660210e53ddae4fa5c40cc751052e38d2e0b75a76a7b7351f6637632d2a")
         with self.assertRaises(ValueError):
             ps4.elden_overlay(renderer)
         for name in self.apk.namelist():
@@ -77,7 +77,7 @@ class DualBuild(unittest.TestCase):
         self.assertIn('"dev.nxnative.android.MainActivity"', launchers[0])
         for name, proc in (("Launcher", ":ps4"), ("GameActivity", ":ps4"),
                            ("GameActivity$Restart", ":ps4restart")):
-            matches = [b for b in blocks if '"dev.unchartedg2.game.' + name + '"' in b]
+            matches = [b for b in blocks if '"com.daedalus.eldenring.' + name + '"' in b]
             self.assertEqual(len(matches), 1, name)
             self.assertRegex(matches[0], r':exported\(\w+\)=false')
             self.assertRegex(matches[0], r':process\(\w+\)="' + proc + '"')
@@ -90,7 +90,7 @@ class DualBuild(unittest.TestCase):
             marker = stage / "AndroidManifest.xml"
             marker.write_text("working", encoding="utf8")
             payload = b"local test fixture"
-            (cache / "daedalus-0.1.0.apk").write_bytes(payload)
+            (cache / "daedalus-0.1.1.apk").write_bytes(payload)
             with mock.patch.multiple(ps4, CACHE=cache, STAGE=stage, SHA=hashlib.sha256(payload).hexdigest()):
                 with mock.patch.object(ps4, "populate", side_effect=ValueError("source mismatch")):
                     with self.assertRaisesRegex(ValueError, "source mismatch"):
@@ -111,12 +111,12 @@ class DualBuild(unittest.TestCase):
                                  for c in a.findall("intent-filter/category"))], [".MainActivity"])
         self.assertIn(".MainActivity", activities)
         for name in ("Launcher", "GameActivity", "GameActivity$Restart"):
-            a = activities["dev.unchartedg2.game." + name]
+            a = activities["com.daedalus.eldenring." + name]
             self.assertEqual(a.get(ns+"exported"), "false")
             self.assertTrue(a.get(ns+"process").startswith(":ps4"))
 
     def test_ps4_preparation_routes(self):
-        package = ps4.STAGE / "java/dev/unchartedg2/game"
+        package = ps4.STAGE / "java/com/daedalus/eldenring"
         launcher = (package / "Launcher.java").read_text(encoding="utf8")
         installer = (package / "PkgInstaller.java").read_text(encoding="utf8")
         self.assertNotIn("playButton",launcher)
@@ -126,17 +126,23 @@ class DualBuild(unittest.TestCase):
         self.assertIn("if (dir.equals(folder()) && prepared()) returnHome();",launcher)
         self.assertIn("setResult(RESULT_OK);",launcher)
 
+    def test_intro_logos(self):
+        self.run_java_test("IntroLogos")
+
     def test_widescreen(self):
-        package = Path("dev/unchartedg2/game")
+        self.run_java_test("Ps4Screen")
+
+    def run_java_test(self, name):
+        package = Path("com/daedalus/eldenring")
         dual = ps4.APP / "src/dual"
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(["javac", "-encoding", "UTF-8", "-d", folder,
-                            dual / "java" / package / "Ps4Screen.java",
-                            dual / "test" / package / "Ps4ScreenTest.java"], check=True)
-            subprocess.run(["java", "-cp", folder, "dev.unchartedg2.game.Ps4ScreenTest"], check=True)
+                            dual / "java" / package / f"{name}.java",
+                            dual / "test" / package / f"{name}Test.java"], check=True)
+            subprocess.run(["java", "-cp", folder, f"com.daedalus.eldenring.{name}Test"], check=True)
 
     def test_setup(self):
-        package = Path("dev/unchartedg2/game")
+        package = Path("com/daedalus/eldenring")
         dual = ps4.APP / "src/dual"
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -146,10 +152,21 @@ class DualBuild(unittest.TestCase):
                             ps4.STAGE / "java" / package / "EldenFiles.java"], check=True)
             game = root / "test game folder"
             game.mkdir()
-            subprocess.run(["java", "-cp", root, "dev.unchartedg2.game.Ps4SetupTest", game], check=True)
+            subprocess.run(["java", "-cp", root, "com.daedalus.eldenring.Ps4SetupTest", game], check=True)
+
+    def test_ps4_content(self):
+        package = Path("com/daedalus/eldenring")
+        dual = ps4.APP / "src/dual"
+        staged = ps4.STAGE / "java" / package
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", folder,
+                            dual / "java" / package / "Ps4Content.java",
+                            dual / "test" / package / "Ps4ContentTest.java",
+                            staged / "EldenFiles.java", staged / "EldenPackage.java"], check=True)
+            subprocess.run(["java", "-cp", folder, "com.daedalus.eldenring.Ps4ContentTest", folder], check=True)
 
     def test_settings_are_separate(self):
-        package = ps4.STAGE / "java/dev/unchartedg2/game"
+        package = ps4.STAGE / "java/com/daedalus/eldenring"
         for f in package.glob("*.java"):
             s = f.read_text(encoding="utf8")
             self.assertNotIn('getSharedPreferences("launcher"', s)

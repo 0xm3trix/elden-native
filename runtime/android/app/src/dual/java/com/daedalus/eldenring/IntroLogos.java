@@ -1,4 +1,4 @@
-package dev.unchartedg2.game;
+package com.daedalus.eldenring;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
